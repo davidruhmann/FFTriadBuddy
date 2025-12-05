@@ -188,6 +188,31 @@ namespace FFTriadBuddy
             if (cachedBlueCards != null) { shapes.AddRange(cachedBlueCards); }
             if (cachedRedCards != null) { shapes.AddRange(cachedRedCards); }
             if (cachedBoardCards != null) { shapes.AddRange(cachedBoardCards); }
+            
+            // 添加所有卡片的數字偵測框框
+            if (cachedCardState != null)
+            {
+                foreach (CardState cardState in cachedCardState)
+                {
+                    // 添加卡片數字區域的外框
+                    if (cardState.scanBox.Width > 0 && cardState.scanBox.Height > 0)
+                    {
+                        shapes.Add(new Rectangle(cardState.scanBox.Left - 1, cardState.scanBox.Top - 1, cardState.scanBox.Width + 2, cardState.scanBox.Height + 2));
+                    }
+                    
+                    // 添加每個數字的偵測框框
+                    if (cardState.sideInfo != null)
+                    {
+                        for (int idx = 0; idx < cardState.sideInfo.Length; idx++)
+                        {
+                            if (cardState.sideInfo[idx].scanBox.Width > 0 && cardState.sideInfo[idx].scanBox.Height > 0)
+                            {
+                                shapes.Add(cardState.sideInfo[idx].scanBox);
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         public override bool DoWork(FastBitmapHSV bitmap, int scannerFlags, Stopwatch perfTimer, bool debugMode)
@@ -346,23 +371,25 @@ namespace FFTriadBuddy
                         {
                             if (cardState.failedMatching)
                             {
-#if DEBUG
-                                if ((screenAnalyzer.currentMode & (ScreenAnalyzer.EMode.Debug | ScreenAnalyzer.EMode.AutoTest)) == ScreenAnalyzer.EMode.None)
-                                {
-                                    // auto collect failed card matching
-                                    string autoSavePath = Path.Combine(screenAnalyzer.GetDefaultScreenshotPath(), "failed-match-");
-                                    for (int idx = 1; idx < 1000000; idx++)
-                                    {
-                                        string testPath = autoSavePath + idx + ".jpg";
-                                        if (!File.Exists(testPath))
-                                        {
-                                            Logger.WriteLine("Saving failed match screenshot: " + Path.GetFileName(testPath));
-                                            screenAnalyzer.screenReader.cachedScreenshot.Save(testPath);
-                                            break;
-                                        }
-                                    }
-                                }
-#endif // DEBUG
+                                // 已禁用自動保存 failed-match 截圖（用戶不需要）
+                                // 如果需要調試，可以手動啟用或使用 Debug 模式
+                                // #if DEBUG
+                                //     if ((screenAnalyzer.currentMode & (ScreenAnalyzer.EMode.Debug | ScreenAnalyzer.EMode.AutoTest)) == ScreenAnalyzer.EMode.None)
+                                //     {
+                                //         // auto collect failed card matching
+                                //         string autoSavePath = Path.Combine(screenAnalyzer.GetDefaultScreenshotPath(), "failed-match-");
+                                //         for (int idx = 1; idx < 1000000; idx++)
+                                //         {
+                                //             string testPath = autoSavePath + idx + ".jpg";
+                                //             if (!File.Exists(testPath))
+                                //             {
+                                //                 Logger.WriteLine("Saving failed match screenshot: " + Path.GetFileName(testPath));
+                                //                 screenAnalyzer.screenReader.cachedScreenshot.Save(testPath);
+                                //                 break;
+                                //             }
+                                //         }
+                                //     }
+                                // #endif // DEBUG
 
                                 cachedScanError = EScanError.FailedCardMatching;
                                 break;
@@ -1015,12 +1042,13 @@ namespace FFTriadBuddy
         private int FindExactCardMidX(FastBitmapHSV bitmap, Rectangle cardRect, string debugName, int exactBottomY)
         {
             int scanHeight = Math.Min(5, cardRect.Height * 3 / 100);
-            int midX = cardRect.X + (cardRect.Width / 2);
-            int startX = midX - (cardRect.Width / 8);
-            int endX = midX + (cardRect.Width / 8);
+            int geometricMidX = cardRect.X + (cardRect.Width / 2);
+            int startX = geometricMidX - (cardRect.Width / 8);
+            int endX = geometricMidX + (cardRect.Width / 8);
             int startY = exactBottomY - scanHeight + 1;
 
             bool verboseDebug = screenAnalyzer.debugScannerContext == debugName;
+            bool isBoardCard = debugName.StartsWith("board");
 
             //Rectangle avgColorRect = new Rectangle(startX, exactBottomY - 1, (endX - startX) / 3, Math.Max(2, scanHeight - 2));
             //FastPixelHSV avgColor = ImageUtils.GetAverageColor(bitmap, avgColorRect);
@@ -1082,13 +1110,11 @@ namespace FFTriadBuddy
                     bestH = spanH;
                     bestXMin = scanX;
                     bestXMax = scanX;
-                    midX = (bestXMin + bestXMax) / 2;
                     canContinueX = true;
                 }
                 else if (bestH == spanH && canContinueX)
                 {
                     bestXMax = scanX;
-                    midX = (bestXMin + bestXMax) / 2;
                 }
                 else
                 {
@@ -1097,11 +1123,74 @@ namespace FFTriadBuddy
                 }
             }
 
-            return midX;
+            int detectedMidX = geometricMidX;
+            if (bestH > 0)
+            {
+                detectedMidX = (bestXMin + bestXMax) / 2;
+                
+                // 對於牌桌上的卡片，檢查檢測結果是否合理
+                // 如果檢測到的中心點偏離幾何中心太遠，可能是誤檢測（特別是特典卡）
+                if (isBoardCard)
+                {
+                    int deviation = Math.Abs(detectedMidX - geometricMidX);
+                    int maxDeviation = cardRect.Width / 6; // 允許的最大偏差為卡片寬度的 1/6
+                    
+                    // 檢查對稱性：計算檢測到的中心點相對於掃描範圍的對稱性
+                    int scanRange = endX - startX;
+                    int leftDist = detectedMidX - startX;
+                    int rightDist = endX - detectedMidX;
+                    int symmetryDiff = Math.Abs(leftDist - rightDist);
+                    
+                    // 檢查檢測質量：如果檢測到的區域太小，可能是特典卡導致的不準確檢測
+                    bool lowQualityDetection = (bestH < scanHeight * 2 / 3) && (bestXMax - bestXMin < scanRange / 3);
+                    
+                    // 如果偏差太大、明顯不對稱、或檢測質量低，使用幾何中心
+                    // 這對於特典卡（卡面設計不同）特別重要
+                    if (deviation > maxDeviation || (symmetryDiff > scanRange / 4 && bestH < scanHeight) || lowQualityDetection)
+                    {
+                        if (verboseDebug) { Logger.WriteLine("FindExactCardMidX[{0}]: detected center {1} unreliable (dev:{2}, max:{3}, sym:{4}, quality:{5}), using geometric {6}", 
+                            debugName, detectedMidX, deviation, maxDeviation, symmetryDiff, bestH, geometricMidX); }
+                        // 如果檢測不可靠（可能是特典卡），使用幾何中心
+                        detectedMidX = geometricMidX;
+                    }
+                    else if (verboseDebug)
+                    {
+                        Logger.WriteLine("FindExactCardMidX[{0}]: detected center {1}, geometric {2}, deviation {3}, symmetry diff {4}, quality {5}", 
+                            debugName, detectedMidX, geometricMidX, deviation, symmetryDiff, bestH);
+                    }
+                }
+            }
+            else
+            {
+                // 如果沒有找到合適的中心點，使用幾何中心作為後備
+                // 這對於特典卡（可能沒有明顯的 "^" 形狀）特別重要
+                if (verboseDebug) { Logger.WriteLine("FindExactCardMidX[{0}]: no valid detection (possibly special card), using geometric center {1}", debugName, geometricMidX); }
+            }
+
+            return detectedMidX;
         }
 
         private float[] ExtractCardNumberPattern(FastBitmapHSV bitmap, Rectangle scanBoxNumber)
         {
+            // 改進的圖像預處理：增強對比度和亮度
+            // 對於低對比度的數字區域，進行自適應增強
+            ImageUtils.FindColorRange(bitmap, scanBoxNumber, out int minMono, out int maxMono);
+            
+            // 如果對比度較低，使用改進的特徵提取
+            if (maxMono - minMono < 100)
+            {
+                // 使用自適應對比度增強的特徵提取
+                return ImageUtils.ExtractImageFeaturesScaled(bitmap, scanBoxNumber, digitHashSize.Width, digitHashSize.Height, 
+                    (px) => {
+                        float monoV = px.GetMonochrome() / 255.0f;
+                        float valV = px.GetValue() / 100.0f;
+                        // 對比度增強：將低對比度區域拉伸
+                        float contrastBoost = (maxMono > 0) ? (255.0f / maxMono) : 1.0f;
+                        monoV = Math.Min(1.0f, monoV * contrastBoost);
+                        return monoV * monoV * valV * valV;
+                    });
+            }
+            
             return ImageUtils.ExtractImageFeaturesScaled(bitmap, scanBoxNumber, digitHashSize.Width, digitHashSize.Height, ImageUtils.GetPixelFeaturesM2V2);
         }
 
@@ -1127,7 +1216,7 @@ namespace FFTriadBuddy
             // check if card is hidden based on approx numberbox location
             int exactCardHeight = exactCardBottom - exactCardTop;
             int numberBoxW = cardRect.Width * 50 / 100;
-            int numberBoxH = exactCardHeight * 18 / 100;
+            int numberBoxH = exactCardHeight * 19 / 100;
             Rectangle numberBox = new Rectangle(exactCardMidX - (numberBoxW / 2), exactCardBottom - numberBoxH - (exactCardHeight * 9 / 100), numberBoxW, numberBoxH);
 
             float borderPct = ImageUtils.CountFillPct(bitmap, numberBox, colorMatchCardBorder);
@@ -1150,13 +1239,42 @@ namespace FFTriadBuddy
 
             int numberBoxMidX = (numberBox.Left + numberBox.Right) / 2;
             int numberBoxMidY = (numberBox.Top + numberBox.Bottom) / 2;
-            int digitHeight = numberBox.Height * 50 / 100;
+            int digitHeight = numberBox.Height * 53 / 100;
             int digitWidth = digitHeight * digitHashSize.Width / digitHashSize.Height;
 
             cardState.sideNumber = new int[4];
             cardState.sideInfo = new CardState.SideInfo[4];
+            
+            // 牌桌位置右側數字偏移配置（索引0-8對應上1到下3）
+            // 數值越大，右側數字越往右；數值越小，右側數字越往左
+            // 默認值為70，可根據實際情況調整每個位置的偏移量
+            int[] boardRightDigitOffset = new int[9]
+            {   
+                //70 為默認 往左減少 往右增加
+                70, // 上1 
+                70, // 上2  
+                50, // 上3  
+                75, // 中1  
+                70, // 中2  
+                62, // 中3  
+                70, // 下1  
+                70, // 下2  
+                65  // 下3  
+            };
+            
+            int rightDigitOffset = 70; // 默認偏移量（用於非牌桌卡片）
+            if (cardLocation == ECardLocation.Board && debugName.StartsWith("board"))
+            {
+                // 解析卡片索引：board0-board8
+                if (int.TryParse(debugName.Substring(5), out int cardIndex) && cardIndex >= 0 && cardIndex < 9)
+                {
+                    rightDigitOffset = boardRightDigitOffset[cardIndex];
+                    if (debugMode) { Logger.WriteLine("ParseCard({0}): using right digit offset {1}%", debugName, rightDigitOffset); }
+                }
+            }
+            
             cardState.sideInfo[0].scanBox = new Rectangle(numberBoxMidX - (digitWidth / 2), numberBox.Top, digitHeight, digitHeight);
-            cardState.sideInfo[1].scanBox = new Rectangle(numberBoxMidX + (digitWidth * 70 / 100), numberBoxMidY - (digitHeight / 2), digitHeight, digitHeight);
+            cardState.sideInfo[1].scanBox = new Rectangle(numberBoxMidX + (digitWidth * rightDigitOffset / 100), numberBoxMidY - (digitHeight / 2), digitHeight, digitHeight);
             cardState.sideInfo[2].scanBox = new Rectangle(numberBoxMidX - (digitWidth / 2), numberBox.Bottom - digitHeight, digitHeight, digitHeight);
             cardState.sideInfo[3].scanBox = new Rectangle(numberBoxMidX - (digitWidth * 150 / 100), numberBoxMidY - (digitHeight / 2), digitHeight, digitHeight);
 
@@ -1169,6 +1287,13 @@ namespace FFTriadBuddy
                 digitPattern.CalculateHash(values);
 
                 cardState.sideInfo[idx].matchNum = classifierTriadDigit.Calculate(values, out cardState.sideInfo[idx].matchPct);
+
+                // 低置信度警告：當置信度低於閾值時，標記為需要人工確認
+                const float confidenceThreshold = 0.5f; // 50% 置信度閾值
+                if (cardState.sideInfo[idx].matchPct < confidenceThreshold)
+                {
+                    if (debugMode) { Logger.WriteLine("ParseCard({0})[{1}]: Low confidence {2:P0} for digit {3}", debugName, idx, cardState.sideInfo[idx].matchPct, cardState.sideInfo[idx].matchNum); }
+                }
 
                 // allow overwrites in case there is a user defined value, must be exact match
                 ImageHashData overridePattern = ImageHashDB.Get().FindExactMatch(digitPattern);

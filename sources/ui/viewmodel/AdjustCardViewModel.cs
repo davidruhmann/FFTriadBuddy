@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Windows.Input;
@@ -127,6 +128,41 @@ namespace FFTriadBuddy.UI
         private void GenerateCardImage()
         {
             var bitmap = ImageUtils.CreatePreviewImage(HashProxy.cardState.sourceImage, HashProxy.cardState.bounds, System.Drawing.Rectangle.Empty);
+            
+            // 在卡片圖像上繪製偵測框框
+            if (HashProxy.cardState.sideInfo != null)
+            {
+                using (Graphics g = Graphics.FromImage(bitmap))
+                {
+                    Pen boundsPen = new System.Drawing.Pen(System.Drawing.Color.Cyan, 2);
+                    
+                    // 繪製卡片數字區域的外框
+                    if (HashProxy.cardState.scanBox.Width > 0 && HashProxy.cardState.scanBox.Height > 0)
+                    {
+                        System.Drawing.Rectangle relativeScanBox = new System.Drawing.Rectangle(
+                            HashProxy.cardState.scanBox.Left - HashProxy.cardState.bounds.Left,
+                            HashProxy.cardState.scanBox.Top - HashProxy.cardState.bounds.Top,
+                            HashProxy.cardState.scanBox.Width,
+                            HashProxy.cardState.scanBox.Height);
+                        g.DrawRectangle(boundsPen, relativeScanBox);
+                    }
+                    
+                    // 繪製每個數字的偵測框框
+                    for (int idx = 0; idx < HashProxy.cardState.sideInfo.Length; idx++)
+                    {
+                        if (HashProxy.cardState.sideInfo[idx].scanBox.Width > 0 && HashProxy.cardState.sideInfo[idx].scanBox.Height > 0)
+                        {
+                            System.Drawing.Rectangle relativeScanBox = new System.Drawing.Rectangle(
+                                HashProxy.cardState.sideInfo[idx].scanBox.Left - HashProxy.cardState.bounds.Left,
+                                HashProxy.cardState.sideInfo[idx].scanBox.Top - HashProxy.cardState.bounds.Top,
+                                HashProxy.cardState.sideInfo[idx].scanBox.Width,
+                                HashProxy.cardState.sideInfo[idx].scanBox.Height);
+                            g.DrawRectangle(boundsPen, relativeScanBox);
+                        }
+                    }
+                }
+            }
+            
             WriteBitmapToImage(bitmap, ImageCard);
             bitmap.Dispose();
         }

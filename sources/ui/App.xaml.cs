@@ -103,6 +103,9 @@ namespace FFTriadBuddy.UI
                 SettingsModel.Close();
             }
 
+            // 自動保存收集的訓練數據
+            PageScreenshotViewModel.FinishTrainingDataCollection();
+
             XInputStub.StopPolling();
             Logger.Close();
         }

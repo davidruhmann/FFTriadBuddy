@@ -121,7 +121,7 @@ namespace FFTriadBuddy.UI
         private BitmapSource analyzerStateIcon;
         public BitmapSource AnalyzerStateIcon { get => analyzerStateIcon; set => PropertySetAndNotify(value, ref analyzerStateIcon); }
 
-        private bool useAutoScan;
+        private bool useAutoScan = true; // 預設啟用自動掃描
         public bool UseAutoScan
         {
             get => useAutoScan;
@@ -138,7 +138,7 @@ namespace FFTriadBuddy.UI
         private bool isAutoScanActive;
         public bool IsAutoScanActive { get => isAutoScanActive; set => PropertySetAndNotify(value, ref isAutoScanActive); }
 
-        private bool useDetails;
+        private bool useDetails = true; // 預設展開詳情
         public bool UseDetails
         {
             get => useDetails;
@@ -204,6 +204,11 @@ namespace FFTriadBuddy.UI
             timerAutoScan = new DispatcherTimer() { Interval = TimeSpan.FromSeconds(0.25) };
             timerAutoScan.Tick += TimerAutoScan_Tick;
 
+            // 確保預設值被正確設置並通知 UI
+            OnPropertyChanged("UseDetails");
+            OnPropertyChanged("ShowDetailsDeck");
+            OnPropertyChanged("ShowDetailsBoard");
+
             UpdateAutoScanState();
         }
 
@@ -225,7 +230,8 @@ namespace FFTriadBuddy.UI
 
         private void CommandCapureFunc(object dummyParam)
         {
-            ScreenAnalyzer.DoWork(ScreenAnalyzer.EMode.Default);
+            // 啟用調試模式並保存帶有偵測框框的圖像
+            ScreenAnalyzer.DoWork(ScreenAnalyzer.EMode.Default | ScreenAnalyzer.EMode.DebugSaveMarkup);
 
             UpdateScreenState();
             MainWindow.PageScreenshot.UpdateState();

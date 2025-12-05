@@ -1,5 +1,9 @@
-﻿using System.Drawing;
+﻿using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
 using System.Windows.Input;
+using System.Windows.Media.Imaging;
 using MgAl2O4.Utils;
 
 namespace FFTriadBuddy.UI
@@ -50,6 +54,9 @@ namespace FFTriadBuddy.UI
 
         private int numUnknownHashes = 0;
         public int NumUnknownHashes { get => numUnknownHashes; set { PropertySetAndNotify(value, ref numUnknownHashes); OnPropertyChanged("MainForm_Screenshot_Learn_PendingPlural"); } }
+
+        private BitmapImage debugMarkupImage;
+        public BitmapImage DebugMarkupImage { get => debugMarkupImage; set => PropertySetAndNotify(value, ref debugMarkupImage); }
 
         public bool HasAnyHashes => Hashes.Count > 0;
         public bool HasAnyCards => Cards.Count > 0;
@@ -258,6 +265,9 @@ namespace FFTriadBuddy.UI
         {
             UpdateAnalyzerDesc();
 
+            // 載入並顯示偵測框框圖像
+            LoadDebugMarkupImage();
+
             var showState = ScreenAnalyzer.GetCurrentState();
             if ((showState == ScreenAnalyzer.EState.UnknownHash) && (ScreenAnalyzer.unknownHashes.Count > 0))
             {
@@ -273,6 +283,32 @@ namespace FFTriadBuddy.UI
             else
             {
                 ActiveMode = Mode.Info;
+            }
+        }
+
+        private void LoadDebugMarkupImage()
+        {
+            try
+            {
+                string imagePath = ScreenAnalyzer.GetDefaultScreenshotPath() + "screenshot-markup.png";
+                if (File.Exists(imagePath))
+                {
+                    var bitmap = new BitmapImage();
+                    bitmap.BeginInit();
+                    bitmap.UriSource = new System.Uri(imagePath, System.UriKind.Absolute);
+                    bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                    bitmap.EndInit();
+                    bitmap.Freeze();
+                    DebugMarkupImage = bitmap;
+                }
+                else
+                {
+                    DebugMarkupImage = null;
+                }
+            }
+            catch
+            {
+                DebugMarkupImage = null;
             }
         }
 
@@ -416,6 +452,9 @@ namespace FFTriadBuddy.UI
                         {
                             PlayerSettingsDB.Get().AddKnownHash(digitPattern);
                             cardVM.cardState.sideInfo[idx].hasOverride = true;
+                            
+                            // 自動收集用戶修正的訓練數據，用於未來改進模型
+                            CollectTrainingDataForCorrection(cardVM.cardState.sideInfo[idx].hashValues, AdjustedNum[idx], cardVM.cardState.sideInfo[idx].matchNum);
                         }
 
                         cardVM.cardState.sideNumber[idx] = AdjustedNum[idx];
@@ -441,6 +480,93 @@ namespace FFTriadBuddy.UI
                 if (hasChanges)
                 {
                     UpdateStateHashes();
+                }
+            }
+        }
+
+        /// <summary>
+        /// 收集用戶修正的訓練數據，用於未來改進模型準確性
+        /// </summary>
+        private static MLDataExporter correctionDataExporter = null;
+        private static object correctionDataLock = new object();
+        private static int collectedSampleCount = 0;
+
+        private void CollectTrainingDataForCorrection(float[] hashValues, int correctValue, int incorrectValue)
+        {
+            try
+            {
+                lock (correctionDataLock)
+                {
+                    // 初始化導出器（如果尚未初始化）
+                    if (correctionDataExporter == null)
+                    {
+                        string exportPath = Path.Combine(AssetManager.Get().CreateFilePath("ml/patternMatch/data"), "user-corrections");
+                        Directory.CreateDirectory(exportPath);
+                        
+                        correctionDataExporter = new MLDataExporter();
+                        correctionDataExporter.exportPath = exportPath;
+                        correctionDataExporter.StartDataExport("User corrections");
+                    }
+
+                    // 導出修正數據：正確值
+                    correctionDataExporter.ExportValues(hashValues, correctValue);
+                    collectedSampleCount++;
+                    
+                    // 也導出一些數據增強樣本（輕微偏移）
+                    const int offsetExt = 1;
+                    for (int offsetX = -offsetExt; offsetX <= offsetExt; offsetX++)
+                    {
+                        for (int offsetY = -offsetExt; offsetY <= offsetExt; offsetY++)
+                        {
+                            if (offsetX != 0 || offsetY != 0)
+                            {
+                                // 創建輕微修改的特徵值（模擬偏移）
+                                float[] augmentedValues = new float[hashValues.Length];
+                                Array.Copy(hashValues, augmentedValues, hashValues.Length);
+                                // 簡單的數據增強：輕微調整特徵值
+                                for (int i = 0; i < augmentedValues.Length; i++)
+                                {
+                                    augmentedValues[i] *= (1.0f + (offsetX + offsetY) * 0.01f);
+                                }
+                                ImageUtils.NormalizeImageFeatures(augmentedValues);
+                                correctionDataExporter.ExportValues(augmentedValues, correctValue);
+                                collectedSampleCount++;
+                            }
+                        }
+                    }
+                    
+                    Logger.WriteLine("Collected training data: corrected {0} -> {1} (total samples: {2})", incorrectValue, correctValue, collectedSampleCount);
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.WriteLine("Failed to collect training data: {0}", ex);
+            }
+        }
+
+        /// <summary>
+        /// 完成訓練數據收集並保存文件
+        /// </summary>
+        public static void FinishTrainingDataCollection()
+        {
+            lock (correctionDataLock)
+            {
+                if (correctionDataExporter != null)
+                {
+                    string exportPath = correctionDataExporter.exportPath;
+                    correctionDataExporter.FinishDataExport("ml-triad-corrections.json");
+                    correctionDataExporter = null;
+                    
+                    if (collectedSampleCount > 0)
+                    {
+                        Logger.WriteLine("=== 訓練數據收集完成 ===");
+                        Logger.WriteLine("已收集 {0} 個訓練樣本", collectedSampleCount);
+                        Logger.WriteLine("數據已保存至: {0}", Path.Combine(exportPath, "ml-triad-corrections.json"));
+                        Logger.WriteLine("請執行 ml/patternMatch/retrain-triad.bat 來重新訓練模型");
+                        Logger.WriteLine("========================");
+                    }
+                    
+                    collectedSampleCount = 0;
                 }
             }
         }
