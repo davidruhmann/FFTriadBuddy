@@ -1,7 +1,7 @@
-﻿using MgAl2O4.GoogleAPI;
-using MgAl2O4.Utils;
-using System;
+﻿using System;
 using System.Threading.Tasks;
+using MgAl2O4.GoogleAPI;
+using MgAl2O4.Utils;
 
 namespace FFTriadBuddy.UI
 {

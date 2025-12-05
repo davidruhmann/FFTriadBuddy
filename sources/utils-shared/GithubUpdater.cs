@@ -5,7 +5,6 @@ using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Reflection;
-using System.Text.RegularExpressions;
 
 namespace MgAl2O4.Utils
 {

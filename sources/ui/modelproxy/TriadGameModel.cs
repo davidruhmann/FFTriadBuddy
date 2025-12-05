@@ -1,6 +1,6 @@
-﻿using MgAl2O4.Utils;
-using System;
+﻿using System;
 using System.Collections.Generic;
+using MgAl2O4.Utils;
 
 namespace FFTriadBuddy.UI
 {
@@ -33,10 +33,14 @@ namespace FFTriadBuddy.UI
         public event Action<TriadGameModel> OnCachedWinChanceChanged;
 
         private bool isTournament = false;
+        private bool isPlayerVsPlayer = false;
+        private TriadDeck opponentPlayerDeck = null; // For PvP mode: starts empty, cards added as opponent plays
 
         public TriadGameModel()
         {
-            TriadNpc npcOb = TriadNpcDB.Get().npcs.Find(x => x?.Id == PlayerSettingsDB.Get().lastNpcId);
+            TriadNpc npcOb = TriadNpcDB
+                .Get()
+                .npcs.Find(x => x?.Id == PlayerSettingsDB.Get().lastNpcId);
             if (npcOb == null)
             {
                 npcOb = TriadNpcDB.Get().Find("Triple Triad master");
@@ -47,18 +51,102 @@ namespace FFTriadBuddy.UI
 
         public void SetNpc(TriadNpc npc)
         {
-            if (npc == Npc) { return; }
+            if (npc == Npc && !isPlayerVsPlayer)
+            {
+                return;
+            }
 
             Logger.WriteLine("Game.SetNpc: {0}:{1}", npc?.Id, npc?.Name.GetCodeName());
             Npc = npc;
             OnNpcChanged?.Invoke(npc);
 
-            var useDeck = FindDeckToUseFor(npc);
-            SetPlayerDeck(useDeck, notifySetupChange: false);
+            if (!isPlayerVsPlayer)
+            {
+                var useDeck = FindDeckToUseFor(npc);
+                SetPlayerDeck(useDeck, notifySetupChange: false);
+                UpdateSession();
+                PlayerSettingsDB.Get().lastNpcId = npc.Id;
+            }
+        }
 
-            UpdateSession();
+        public bool IsPlayerVsPlayer
+        {
+            get => isPlayerVsPlayer;
+            set
+            {
+                if (isPlayerVsPlayer != value)
+                {
+                    isPlayerVsPlayer = value;
+                    Logger.WriteLine("Game.IsPlayerVsPlayer: {0}", isPlayerVsPlayer);
 
-            PlayerSettingsDB.Get().lastNpcId = npc.Id;
+                    if (isPlayerVsPlayer)
+                    {
+                        // Create an empty opponent deck with all cards in unknown pool
+                        opponentPlayerDeck = CreatePlayerVsPlayerOpponentDeck();
+                        Npc = null; // Clear NPC for PvP mode
+                        OnNpcChanged?.Invoke(null);
+                    }
+                    else
+                    {
+                        opponentPlayerDeck = null;
+                        // Restore last NPC
+                        TriadNpc npcOb = TriadNpcDB
+                            .Get()
+                            .npcs.Find(x => x?.Id == PlayerSettingsDB.Get().lastNpcId);
+                        if (npcOb == null)
+                        {
+                            npcOb = TriadNpcDB.Get().Find("Triple Triad master");
+                        }
+                        SetNpc(npcOb);
+                    }
+
+                    UpdateSession();
+                }
+            }
+        }
+
+        private TriadDeck CreatePlayerVsPlayerOpponentDeck()
+        {
+            // Create a deck with empty knownCards and all valid cards in unknownCardPool
+            var allCards = new List<TriadCard>();
+            var cardDB = TriadCardDB.Get();
+
+            for (int idx = 0; idx < cardDB.cards.Count; idx++)
+            {
+                var card = cardDB.cards[idx];
+                if (card != null && card.IsValid())
+                {
+                    allCards.Add(card);
+                }
+            }
+
+            var opponentDeck = new TriadDeck();
+            opponentDeck.knownCards = new List<TriadCard>(); // Start with no known cards
+            opponentDeck.unknownCardPool = allCards; // All cards are possible
+            opponentDeck.UpdateDeckId();
+
+            Logger.WriteLine("Created PvP opponent deck with {0} possible cards", allCards.Count);
+            return opponentDeck;
+        }
+
+        public void AddOpponentCard(TriadCard card)
+        {
+            // When opponent plays a card, move it from unknownCardPool to knownCards
+            if (isPlayerVsPlayer && opponentPlayerDeck != null)
+            {
+                if (opponentPlayerDeck.unknownCardPool.Contains(card))
+                {
+                    opponentPlayerDeck.unknownCardPool.Remove(card);
+                    opponentPlayerDeck.knownCards.Add(card);
+                    opponentPlayerDeck.UpdateDeckId();
+                    Logger.WriteLine(
+                        "Added opponent card: {0} (known: {1}, unknown: {2})",
+                        card.Name.GetCodeName(),
+                        opponentPlayerDeck.knownCards.Count,
+                        opponentPlayerDeck.unknownCardPool.Count
+                    );
+                }
+            }
         }
 
         public void SetGameRules(List<TriadGameModifier> mods)
@@ -69,12 +157,19 @@ namespace FFTriadBuddy.UI
             }
         }
 
-        public void SetGameRules(TriadGameModifier mod1, TriadGameModifier mod2, bool isTournament = false)
+        public void SetGameRules(
+            TriadGameModifier mod1,
+            TriadGameModifier mod2,
+            bool isTournament = false
+        )
         {
             this.isTournament = isTournament;
-            Logger.WriteLine("Game.SetRules: '{0}' + '{1}'{2}",
-                mod1?.GetCodeName(), mod2?.GetCodeName(),
-                isTournament ? " (tournament mode)" : "");
+            Logger.WriteLine(
+                "Game.SetRules: '{0}' + '{1}'{2}",
+                mod1?.GetCodeName(),
+                mod2?.GetCodeName(),
+                isTournament ? " (tournament mode)" : ""
+            );
 
             Rules.Clear();
             Rules.Add(mod1);
@@ -148,10 +243,23 @@ namespace FFTriadBuddy.UI
         private void UpdateSession(bool notifySetupChange = true)
         {
             Solver = new TriadGameSolver();
-            Solver.InitializeSimulation(Rules, isTournament ? null : Npc.Rules);
+
+            if (isPlayerVsPlayer)
+            {
+                // PvP mode: only use Rules, no NPC rules
+                Solver.InitializeSimulation(Rules, null);
+            }
+            else
+            {
+                Solver.InitializeSimulation(Rules, isTournament ? null : Npc?.Rules);
+            }
 
 #if DEBUG
-            Solver.agent.debugFlags = TriadGameAgent.DebugFlags.AgentInitialize | TriadGameAgent.DebugFlags.ShowMoveStart | TriadGameAgent.DebugFlags.ShowMoveDetails | TriadGameAgent.DebugFlags.ShowMoveDetailsRng;
+            Solver.agent.debugFlags =
+                TriadGameAgent.DebugFlags.AgentInitialize
+                | TriadGameAgent.DebugFlags.ShowMoveStart
+                | TriadGameAgent.DebugFlags.ShowMoveDetails
+                | TriadGameAgent.DebugFlags.ShowMoveDetailsRng;
 #endif // DEBUG
 
             GameReset();
@@ -166,7 +274,26 @@ namespace FFTriadBuddy.UI
         {
             Logger.WriteLine("Game.Reset");
 
-            GameState = Solver.StartSimulation(PlayerDeck, Npc.Deck, ETriadGameState.InProgressRed);
+            TriadDeck opponentDeck = isPlayerVsPlayer ? opponentPlayerDeck : Npc?.Deck;
+            if (opponentDeck == null && isPlayerVsPlayer)
+            {
+                opponentDeck = CreatePlayerVsPlayerOpponentDeck();
+                opponentPlayerDeck = opponentDeck;
+            }
+
+            // Ensure we have valid decks before starting simulation
+            if (PlayerDeck == null || opponentDeck == null)
+            {
+                Logger.WriteLine("Game.Reset: Cannot reset - missing deck (PlayerDeck: {0}, OpponentDeck: {1})",
+                    PlayerDeck != null, opponentDeck != null);
+                return;
+            }
+
+            GameState = Solver.StartSimulation(
+                PlayerDeck,
+                opponentDeck,
+                ETriadGameState.InProgressRed
+            );
             UndoStateBlue = null;
             UndoStateRed.Clear();
 
@@ -195,10 +322,17 @@ namespace FFTriadBuddy.UI
 
         public void SetGameForcedBlueCard(TriadCard card)
         {
-            if (GameState != null && GameState.state == ETriadGameState.InProgressRed && UndoStateBlue != null)
+            if (
+                GameState != null
+                && GameState.state == ETriadGameState.InProgressRed
+                && UndoStateBlue != null
+            )
             {
                 var blueDeckEx = GameState.deckBlue as TriadDeckInstanceManual;
-                if (Solver.HasSimulationRule(ETriadGameSpecialMod.BlueCardSelection) && blueDeckEx != null)
+                if (
+                    Solver.HasSimulationRule(ETriadGameSpecialMod.BlueCardSelection)
+                    && blueDeckEx != null
+                )
                 {
                     int deckSlotIdx = blueDeckEx.GetCardIndex(card);
                     if (GameState.forcedCardIdx != deckSlotIdx && !blueDeckEx.IsPlaced(deckSlotIdx))
@@ -215,50 +349,76 @@ namespace FFTriadBuddy.UI
 
         public void SetGameRedCard(TriadCard card, int boardIdx)
         {
-            if (GameState != null)
+            if (GameState == null || card == null)
             {
-                GameState.forcedCardIdx = -1;
-                TriadGameSimulationState newUndoState = new TriadGameSimulationState(GameState);
+                Logger.WriteLine("SetGameRedCard: Invalid state or card");
+                return;
+            }
 
-                Logger.WriteLine("Red> [{0}]: {1}", boardIdx, card.Name.GetCodeName());
-                GameState.bDebugRules = true;
-                bool bPlaced = Solver.simulation.PlaceCard(GameState, card, ETriadCardOwner.Red, boardIdx);
-                GameState.bDebugRules = false;
-
-                // additional debug logs
-                int numBoardPlaced = 0;
+            // In PvP mode, add the card to opponent's known cards when they play it
+            if (isPlayerVsPlayer)
+            {
+                AddOpponentCard(card);
+                // Update the deck reference in the game state's deck instance
+                if (opponentPlayerDeck != null && GameState.deckRed != null)
                 {
-                    int availBoardMask = 0;
-                    for (int Idx = 0; Idx < GameState.board.Length; Idx++)
-                    {
-                        if (GameState.board[Idx] != null)
-                        {
-                            numBoardPlaced++;
-                        }
-                        else
-                        {
-                            availBoardMask |= (1 << Idx);
-                        }
-                    }
-
-                    Logger.WriteLine("  Board cards:{0} ({1:x}), placed:{2}", numBoardPlaced, availBoardMask, bPlaced);
+                    // Update the deck reference directly
+                    GameState.deckRed.deck = opponentPlayerDeck;
                 }
+            }
 
-                if (bPlaced)
+            GameState.forcedCardIdx = -1;
+            TriadGameSimulationState newUndoState = new TriadGameSimulationState(GameState);
+
+            Logger.WriteLine("Red> [{0}]: {1}", boardIdx, card.Name.GetCodeName());
+            GameState.bDebugRules = true;
+            bool bPlaced = Solver.simulation.PlaceCard(
+                GameState,
+                card,
+                ETriadCardOwner.Red,
+                boardIdx
+            );
+            GameState.bDebugRules = false;
+
+            // additional debug logs
+            int numBoardPlaced = 0;
+            {
+                int availBoardMask = 0;
+                for (int Idx = 0; Idx < GameState.board.Length; Idx++)
                 {
-                    if (numBoardPlaced == GameState.board.Length)
+                    if (GameState.board[Idx] != null)
                     {
-                        OnGameStateChanged?.Invoke(GameState, null);
+                        numBoardPlaced++;
                     }
                     else
                     {
-                        GamePlayBlueCard();
+                        availBoardMask |= (1 << Idx);
                     }
-
-                    UndoStateRed.Add(newUndoState);
                 }
+
+                Logger.WriteLine(
+                    "  Board cards:{0} ({1:x}), placed:{2}",
+                    numBoardPlaced,
+                    availBoardMask,
+                    bPlaced
+                );
+            }
+
+            if (bPlaced)
+            {
+                if (numBoardPlaced == GameState.board.Length)
+                {
+                    OnGameStateChanged?.Invoke(GameState, null);
+                }
+                else
+                {
+                    GamePlayBlueCard();
+                }
+
+                UndoStateRed.Add(newUndoState);
             }
         }
+        
 
         private void GamePlayBlueCard()
         {
@@ -269,20 +429,45 @@ namespace FFTriadBuddy.UI
                     UndoStateBlue = new TriadGameSimulationState(GameState);
                 }
 
-                bool hasMove = Solver.FindNextMove(GameState, out int bestCardIdx, out int bestNextPos, out SolverResult bestChance);
+                bool hasMove = Solver.FindNextMove(
+                    GameState,
+                    out int bestCardIdx,
+                    out int bestNextPos,
+                    out SolverResult bestChance
+                );
                 if (hasMove)
                 {
                     var bestCardOb = GameState.deckBlue.GetCard(bestCardIdx);
-                    Logger.WriteLine("Blue> [{0}]: {1} => {2}: {3:P0}",
-                        bestNextPos, bestCardOb.Name.GetCodeName(),
+                    Logger.WriteLine(
+                        "Blue> [{0}]: {1} => {2}: {3:P0}",
+                        bestNextPos,
+                        bestCardOb.Name.GetCodeName(),
                         bestChance.expectedResult == ETriadGameState.BlueDraw ? "draw" : "win",
-                        bestChance.expectedResult == ETriadGameState.BlueDraw ? bestChance.drawChance : bestChance.winChance);
+                        bestChance.expectedResult == ETriadGameState.BlueDraw
+                            ? bestChance.drawChance
+                            : bestChance.winChance
+                    );
 
                     GameState.bDebugRules = true;
-                    Solver.simulation.PlaceCard(GameState, bestCardIdx, GameState.deckBlue, ETriadCardOwner.Blue, bestNextPos);
+                    Solver.simulation.PlaceCard(
+                        GameState,
+                        bestCardIdx,
+                        GameState.deckBlue,
+                        ETriadCardOwner.Blue,
+                        bestNextPos
+                    );
                     GameState.bDebugRules = false;
 
-                    OnGameStateChanged?.Invoke(GameState, new Move() { Card = bestCardOb, CardIdx = bestCardIdx, BoardIdx = bestNextPos, WinChance = bestChance });
+                    OnGameStateChanged?.Invoke(
+                        GameState,
+                        new Move()
+                        {
+                            Card = bestCardOb,
+                            CardIdx = bestCardIdx,
+                            BoardIdx = bestNextPos,
+                            WinChance = bestChance,
+                        }
+                    );
                 }
                 else
                 {

@@ -1,11 +1,11 @@
-﻿using MgAl2O4.Utils;
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using MgAl2O4.Utils;
 
 namespace FFTriadBuddy
 {

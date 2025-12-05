@@ -1,6 +1,6 @@
-﻿using MgAl2O4.Utils;
-using System.Drawing;
+﻿using System.Drawing;
 using System.Windows.Input;
+using MgAl2O4.Utils;
 
 namespace FFTriadBuddy.UI
 {

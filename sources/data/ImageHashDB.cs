@@ -1,11 +1,11 @@
-﻿using MgAl2O4.Utils;
-using Palit.TLSHSharp;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Xml;
+using MgAl2O4.Utils;
+using Palit.TLSHSharp;
 
 namespace FFTriadBuddy
 {

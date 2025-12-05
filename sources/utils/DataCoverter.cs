@@ -1,10 +1,10 @@
 ﻿#if DEBUG
 
-using FFTriadBuddy.Datamine;
-using MgAl2O4.Utils;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using FFTriadBuddy.Datamine;
+using MgAl2O4.Utils;
 
 namespace FFTriadBuddy
 {

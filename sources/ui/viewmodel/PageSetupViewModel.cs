@@ -1,10 +1,10 @@
-﻿using MgAl2O4.GoogleAPI;
-using MgAl2O4.Utils;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Threading;
+using MgAl2O4.GoogleAPI;
+using MgAl2O4.Utils;
 
 namespace FFTriadBuddy.UI
 {
@@ -39,57 +39,164 @@ namespace FFTriadBuddy.UI
         }
 
         private RuleModelProxy activeRegionRule1;
-        public RuleModelProxy ActiveRegionRule1 { get => activeRegionRule1; set { PropertySetAndNotify(value, ref activeRegionRule1); UpdateModelRules(); } }
+        public RuleModelProxy ActiveRegionRule1
+        {
+            get => activeRegionRule1;
+            set
+            {
+                PropertySetAndNotify(value, ref activeRegionRule1);
+                UpdateModelRules();
+            }
+        }
 
         private RuleModelProxy activeRegionRule2;
-        public RuleModelProxy ActiveRegionRule2 { get => activeRegionRule2; set { PropertySetAndNotify(value, ref activeRegionRule2); UpdateModelRules(); } }
+        public RuleModelProxy ActiveRegionRule2
+        {
+            get => activeRegionRule2;
+            set
+            {
+                PropertySetAndNotify(value, ref activeRegionRule2);
+                UpdateModelRules();
+            }
+        }
 
         private TournamentModelProxy activeTournament;
-        public TournamentModelProxy ActiveTournament { get => activeTournament; set { PropertySetAndNotify(value, ref activeTournament); UpdateModelRules(); } }
+        public TournamentModelProxy ActiveTournament
+        {
+            get => activeTournament;
+            set
+            {
+                PropertySetAndNotify(value, ref activeTournament);
+                UpdateModelRules();
+            }
+        }
 
         private readonly DeckViewModel activeDeck = new DeckViewModel();
         public DeckViewModel ActiveDeck => DeckSolver.Deck as DeckViewModel;
 
         private string descDeckState;
-        public string DescDeckState { get => descDeckState; set { if (value != descDeckState) { PropertySetAndNotify(value, ref descDeckState); } } }
+        public string DescDeckState
+        {
+            get => descDeckState;
+            set
+            {
+                if (value != descDeckState)
+                {
+                    PropertySetAndNotify(value, ref descDeckState);
+                }
+            }
+        }
 
         private bool isRegionMode = true;
-        public bool IsRegionMode { get => isRegionMode; set { PropertySetAndNotify(value, ref isRegionMode); UpdateModelRules(); } }
+        public bool IsRegionMode
+        {
+            get => isRegionMode;
+            set
+            {
+                PropertySetAndNotify(value, ref isRegionMode);
+                UpdateModelRules();
+            }
+        }
+
+        private bool isPlayerVsPlayer = false;
+        public bool IsPlayerVsPlayer
+        {
+            get => isPlayerVsPlayer;
+            set
+            {
+                if (isPlayerVsPlayer != value)
+                {
+                    PropertySetAndNotify(value, ref isPlayerVsPlayer);
+                    MainWindow.GameModel.IsPlayerVsPlayer = value;
+                    OnPropertyChanged("IsNpcMode");
+                    OnPropertyChanged("IsNpcSelectorEnabled");
+                }
+            }
+        }
+        public bool IsNpcMode => !isPlayerVsPlayer;
+        public bool IsNpcSelectorEnabled => !isPlayerVsPlayer && IsDeckOptimizerStopped;
 
         private bool isCloudSaveEnabled = false;
-        public bool IsCloudSaveEnabled { get => isCloudSaveEnabled; set => PropertySetAndNotify(value, ref isCloudSaveEnabled); }
+        public bool IsCloudSaveEnabled
+        {
+            get => isCloudSaveEnabled;
+            set => PropertySetAndNotify(value, ref isCloudSaveEnabled);
+        }
 
         private bool isCloudSaveButtonActive = false;
-        public bool IsCloudSaveButtonActive { get => isCloudSaveButtonActive; set => PropertySetAndNotify(value, ref isCloudSaveButtonActive); }
+        public bool IsCloudSaveButtonActive
+        {
+            get => isCloudSaveButtonActive;
+            set => PropertySetAndNotify(value, ref isCloudSaveButtonActive);
+        }
 
         private bool isDeckOptimizerRunning = false;
-        public bool IsDeckOptimizerRunning { get => isDeckOptimizerRunning; set { PropertySetAndNotify(value, ref isDeckOptimizerRunning); OnPropertyChanged("IsDeckOptimizerStopped"); } }
+        public bool IsDeckOptimizerRunning
+        {
+            get => isDeckOptimizerRunning;
+            set
+            {
+                PropertySetAndNotify(value, ref isDeckOptimizerRunning);
+                OnPropertyChanged("IsDeckOptimizerStopped");
+            }
+        }
         public bool IsDeckOptimizerStopped => !isDeckOptimizerRunning;
 
         private string cloudSaveStatus;
-        public string CloudSaveStatus { get => cloudSaveStatus; set => PropertySetAndNotify(value, ref cloudSaveStatus); }
+        public string CloudSaveStatus
+        {
+            get => cloudSaveStatus;
+            set => PropertySetAndNotify(value, ref cloudSaveStatus);
+        }
 
         private int optimizerProgress;
-        public int OptimizerProgress { get => optimizerProgress; set { PropertySetAndNotify(value, ref optimizerProgress); OnPropertyChanged("OptimizerProgressDesc"); } }
-        public string OptimizerProgressDesc => DeckOptimizer.IsAborted() ? string.Format(loc.strings.MainForm_Dynamic_Setup_OptimizerProgressAborted, optimizerProgress * 0.01f) : (optimizerProgress + "%");
+        public int OptimizerProgress
+        {
+            get => optimizerProgress;
+            set
+            {
+                PropertySetAndNotify(value, ref optimizerProgress);
+                OnPropertyChanged("OptimizerProgressDesc");
+            }
+        }
+        public string OptimizerProgressDesc =>
+            DeckOptimizer.IsAborted()
+                ? string.Format(
+                    loc.strings.MainForm_Dynamic_Setup_OptimizerProgressAborted,
+                    optimizerProgress * 0.01f
+                )
+                : (optimizerProgress + "%");
 
         public int OptimizerNumOwned => ModelProxyDB.Get().OwnedCards.Count;
 
         private string optimizerNumTestedDesc;
-        public string OptimizerNumTestedDesc { get => optimizerNumTestedDesc; set => PropertySetAndNotify(value, ref optimizerNumTestedDesc); }
+        public string OptimizerNumTestedDesc
+        {
+            get => optimizerNumTestedDesc;
+            set => PropertySetAndNotify(value, ref optimizerNumTestedDesc);
+        }
 
         private string optimizerNumPossibleDesc;
-        public string OptimizerNumPossibleDesc { get => optimizerNumPossibleDesc; set => PropertySetAndNotify(value, ref optimizerNumPossibleDesc); }
+        public string OptimizerNumPossibleDesc
+        {
+            get => optimizerNumPossibleDesc;
+            set => PropertySetAndNotify(value, ref optimizerNumPossibleDesc);
+        }
 
         private string optimizerTimeLeftDesc;
-        public string OptimizerTimeLeftDesc { get => optimizerTimeLeftDesc; set => PropertySetAndNotify(value, ref optimizerTimeLeftDesc); }
+        public string OptimizerTimeLeftDesc
+        {
+            get => optimizerTimeLeftDesc;
+            set => PropertySetAndNotify(value, ref optimizerTimeLeftDesc);
+        }
 
         private TriadDeck optimizerFoundDeck;
         private bool optimizerFoundDeckDelay = false;
         private bool optimizerHistoryOverride = false;
         private int optimizerWaitingForSolveId = -1;
 
-        private List<Tuple<TriadDeck, SolverResult>> deckOptimizerHistory = new List<Tuple<TriadDeck, SolverResult>>();
+        private List<Tuple<TriadDeck, SolverResult>> deckOptimizerHistory =
+            new List<Tuple<TriadDeck, SolverResult>>();
 
         public ICommand CommandPickNpc { get; private set; }
         public ICommand CommandToggleTournament { get; private set; }
@@ -98,30 +205,43 @@ namespace FFTriadBuddy.UI
         public ICommand CommandDeckOptimizerStart { get; private set; }
         public ICommand CommandDeckOptimizerAbort { get; private set; }
 
-        public string MainForm_Setup_Cloud_AuthButton => loc.strings.MainForm_Setup_Cloud_AuthButton;
+        public string MainForm_Setup_Cloud_AuthButton =>
+            loc.strings.MainForm_Setup_Cloud_AuthButton;
         public string MainForm_Setup_Cloud_Desc => loc.strings.MainForm_Setup_Cloud_Desc;
-        public string MainForm_Setup_Deck_OptimizeAbortButton => loc.strings.MainForm_Setup_Deck_OptimizeAbortButton;
-        public string MainForm_Setup_Deck_OptimizeStartButton => loc.strings.MainForm_Setup_Deck_OptimizeStartButton;
+        public string MainForm_Setup_Deck_OptimizeAbortButton =>
+            loc.strings.MainForm_Setup_Deck_OptimizeAbortButton;
+        public string MainForm_Setup_Deck_OptimizeStartButton =>
+            loc.strings.MainForm_Setup_Deck_OptimizeStartButton;
         public string MainForm_Setup_Deck_Title => loc.strings.MainForm_Setup_Deck_Title;
-        public string MainForm_Setup_Fav_AddSlotButton => loc.strings.MainForm_Setup_Fav_AddSlotButton;
+        public string MainForm_Setup_Fav_AddSlotButton =>
+            loc.strings.MainForm_Setup_Fav_AddSlotButton;
         public string MainForm_Setup_NPC => loc.strings.MainForm_Setup_NPC;
         public string MainForm_Setup_NPC_DeckPower => loc.strings.MainForm_Setup_NPC_DeckPower;
         public string MainForm_Setup_NPC_Location => loc.strings.MainForm_Setup_NPC_Location;
         public string MainForm_Setup_NPC_Rules => loc.strings.MainForm_Setup_NPC_Rules;
         public string MainForm_Setup_NPC_WinChance => loc.strings.MainForm_Setup_NPC_WinChance;
-        public string MainForm_Setup_OptimizerStats_NumOwned => loc.strings.MainForm_Setup_OptimizerStats_NumOwned;
-        public string MainForm_Setup_OptimizerStats_NumPossible => loc.strings.MainForm_Setup_OptimizerStats_NumPossible;
-        public string MainForm_Setup_OptimizerStats_NumTested => loc.strings.MainForm_Setup_OptimizerStats_NumTested;
-        public string MainForm_Setup_OptimizerStats_Progress => loc.strings.MainForm_Setup_OptimizerStats_Progress;
-        public string MainForm_Setup_OptimizerStats_TimeLeft => loc.strings.MainForm_Setup_OptimizerStats_TimeLeft;
-        public string MainForm_Setup_OptimizeStats_Title => loc.strings.MainForm_Setup_OptimizeStats_Title;
+        public string MainForm_Setup_OptimizerStats_NumOwned =>
+            loc.strings.MainForm_Setup_OptimizerStats_NumOwned;
+        public string MainForm_Setup_OptimizerStats_NumPossible =>
+            loc.strings.MainForm_Setup_OptimizerStats_NumPossible;
+        public string MainForm_Setup_OptimizerStats_NumTested =>
+            loc.strings.MainForm_Setup_OptimizerStats_NumTested;
+        public string MainForm_Setup_OptimizerStats_Progress =>
+            loc.strings.MainForm_Setup_OptimizerStats_Progress;
+        public string MainForm_Setup_OptimizerStats_TimeLeft =>
+            loc.strings.MainForm_Setup_OptimizerStats_TimeLeft;
+        public string MainForm_Setup_OptimizeStats_Title =>
+            loc.strings.MainForm_Setup_OptimizeStats_Title;
         public string MainForm_Setup_RulesToggle => loc.strings.MainForm_Setup_RulesToggle;
         public string MainForm_Setup_Rules_Region1 => loc.strings.MainForm_Setup_Rules_Region1;
         public string MainForm_Setup_Rules_Region2 => loc.strings.MainForm_Setup_Rules_Region2;
-        public string MainForm_Setup_Rules_Tournament => loc.strings.MainForm_Setup_Rules_Tournament;
-        public string MainForm_Setup_Rules_TournamentRules => loc.strings.MainForm_Setup_Rules_TournamentRules;
+        public string MainForm_Setup_Rules_Tournament =>
+            loc.strings.MainForm_Setup_Rules_Tournament;
+        public string MainForm_Setup_Rules_TournamentRules =>
+            loc.strings.MainForm_Setup_Rules_TournamentRules;
         public string FavDeckCtrl_Edit => loc.strings.FavDeckCtrl_Edit;
-        public string FavDeckForm_Dynamic_UpdateButton => loc.strings.FavDeckForm_Dynamic_UpdateButton;
+        public string FavDeckForm_Dynamic_UpdateButton =>
+            loc.strings.FavDeckForm_Dynamic_UpdateButton;
         public string FavDeckForm_RemoveButton => loc.strings.FavDeckForm_RemoveButton;
 
         public PageSetupViewModel()
@@ -134,11 +254,18 @@ namespace FFTriadBuddy.UI
             MainWindow = mainVM;
 
             CommandPickNpc = new RelayCommand<NpcModelProxy>((npcProxy) => ActiveNpc = npcProxy);
-            CommandToggleTournament = new RelayCommand<bool>((wantsRegionMode) => IsRegionMode = wantsRegionMode);
-            CommandCloudAuth = new RelayCommand<object>((_) => SettingsModel.CloudStorageInit(), (_) => isCloudSaveButtonActive);
+            CommandToggleTournament = new RelayCommand<bool>(
+                (wantsRegionMode) => IsRegionMode = wantsRegionMode
+            );
+            CommandCloudAuth = new RelayCommand<object>(
+                (_) => SettingsModel.CloudStorageInit(),
+                (_) => isCloudSaveButtonActive
+            );
             CommandToggleCloudSaves = new RelayCommand<bool>(CommandToggleCloudSavesFunc);
             CommandDeckOptimizerStart = new RelayCommand<object>(CommandDeckOptimizerStartFunc);
-            CommandDeckOptimizerAbort = new RelayCommand<object>((_) => DeckOptimizer.AbortProcess());
+            CommandDeckOptimizerAbort = new RelayCommand<object>(
+                (_) => DeckOptimizer.AbortProcess()
+            );
 
             DeckOptimizer.OnFoundDeck += DeckOptimizer_OnFoundDeck;
             DeckSolver.Deck = activeDeck;
@@ -215,11 +342,21 @@ namespace FFTriadBuddy.UI
             var deckState = MainWindow.GameModel.PlayerDeck.GetDeckState();
             switch (deckState)
             {
-                case ETriadDeckState.TooMany5Star: DescDeckState = loc.strings.MainForm_Dynamic_DeckState_TooMany5Star; break;
-                case ETriadDeckState.TooMany4Star: DescDeckState = loc.strings.MainForm_Dynamic_DeckState_TooMany4Star; break;
-                case ETriadDeckState.MissingCards: DescDeckState = loc.strings.MainForm_Dynamic_DeckState_MissingCards; break;
-                case ETriadDeckState.HasDuplicates: DescDeckState = loc.strings.MainForm_Dynamic_DeckState_HasDuplicates; break;
-                default: DescDeckState = ""; break;
+                case ETriadDeckState.TooMany5Star:
+                    DescDeckState = loc.strings.MainForm_Dynamic_DeckState_TooMany5Star;
+                    break;
+                case ETriadDeckState.TooMany4Star:
+                    DescDeckState = loc.strings.MainForm_Dynamic_DeckState_TooMany4Star;
+                    break;
+                case ETriadDeckState.MissingCards:
+                    DescDeckState = loc.strings.MainForm_Dynamic_DeckState_MissingCards;
+                    break;
+                case ETriadDeckState.HasDuplicates:
+                    DescDeckState = loc.strings.MainForm_Dynamic_DeckState_HasDuplicates;
+                    break;
+                default:
+                    DescDeckState = "";
+                    break;
             }
         }
 
@@ -274,10 +411,17 @@ namespace FFTriadBuddy.UI
         {
             switch (state)
             {
-                case SettingsModel.CloudSaveState.Loaded: CloudSaveStatus = loc.strings.MainForm_Dynamic_Setup_CloudSave_Loaded; break;
-                case SettingsModel.CloudSaveState.Saved: CloudSaveStatus = loc.strings.MainForm_Dynamic_Setup_CloudStatus_Uploaded; break;
-                case SettingsModel.CloudSaveState.UpToDate: CloudSaveStatus = loc.strings.MainForm_Dynamic_Setup_CloudStatus_Synced; break;
-                default: break;
+                case SettingsModel.CloudSaveState.Loaded:
+                    CloudSaveStatus = loc.strings.MainForm_Dynamic_Setup_CloudSave_Loaded;
+                    break;
+                case SettingsModel.CloudSaveState.Saved:
+                    CloudSaveStatus = loc.strings.MainForm_Dynamic_Setup_CloudStatus_Uploaded;
+                    break;
+                case SettingsModel.CloudSaveState.UpToDate:
+                    CloudSaveStatus = loc.strings.MainForm_Dynamic_Setup_CloudStatus_Synced;
+                    break;
+                default:
+                    break;
             }
         }
 
@@ -286,12 +430,24 @@ namespace FFTriadBuddy.UI
             IsCloudSaveButtonActive = state == GoogleDriveService.EState.NotAuthorized;
             switch (state)
             {
-                case GoogleDriveService.EState.NoErrors: CloudSaveStatus = loc.strings.MainForm_Dynamic_Setup_CloudStatus_NoErrors; break;
-                case GoogleDriveService.EState.ApiFailure: CloudSaveStatus = loc.strings.MainForm_Dynamic_Setup_CloudStatus_ApiFailure; break;
-                case GoogleDriveService.EState.NotAuthorized: CloudSaveStatus = loc.strings.MainForm_Dynamic_Setup_CloudStatus_NotAuthorized; break;
-                case GoogleDriveService.EState.AuthInProgress: CloudSaveStatus = loc.strings.MainForm_Dynamic_Setup_CloudStatus_AuthInProgress; break;
-                case GoogleDriveService.EState.NotInitialized: CloudSaveStatus = loc.strings.MainForm_Dynamic_Setup_CloudStatus_NotInitialized; break;
-                default: CloudSaveStatus = ""; break;
+                case GoogleDriveService.EState.NoErrors:
+                    CloudSaveStatus = loc.strings.MainForm_Dynamic_Setup_CloudStatus_NoErrors;
+                    break;
+                case GoogleDriveService.EState.ApiFailure:
+                    CloudSaveStatus = loc.strings.MainForm_Dynamic_Setup_CloudStatus_ApiFailure;
+                    break;
+                case GoogleDriveService.EState.NotAuthorized:
+                    CloudSaveStatus = loc.strings.MainForm_Dynamic_Setup_CloudStatus_NotAuthorized;
+                    break;
+                case GoogleDriveService.EState.AuthInProgress:
+                    CloudSaveStatus = loc.strings.MainForm_Dynamic_Setup_CloudStatus_AuthInProgress;
+                    break;
+                case GoogleDriveService.EState.NotInitialized:
+                    CloudSaveStatus = loc.strings.MainForm_Dynamic_Setup_CloudStatus_NotInitialized;
+                    break;
+                default:
+                    CloudSaveStatus = "";
+                    break;
             }
         }
 
@@ -303,7 +459,11 @@ namespace FFTriadBuddy.UI
                 lockedCards.Add(cardVM.IsShowingLock ? cardVM.CardModel.cardOb : null);
             }
 
-            DeckOptimizer.Initialize(MainWindow.GameModel.Npc, MainWindow.GameModel.Rules.ToArray(), lockedCards);
+            DeckOptimizer.Initialize(
+                MainWindow.GameModel.Npc,
+                MainWindow.GameModel.Rules.ToArray(),
+                lockedCards
+            );
 
             OptimizerNumPossibleDesc = DeckOptimizer.GetNumPossibleDecksDesc();
             OptimizerNumTestedDesc = "0";
@@ -317,7 +477,11 @@ namespace FFTriadBuddy.UI
             updateTimer.Tick += DeckOptimizerUpdateTimer_Tick;
             updateTimer.Start();
 
-            await DeckOptimizer.Process(MainWindow.GameModel.Npc, MainWindow.GameModel.Rules.ToArray(), lockedCards);
+            await DeckOptimizer.Process(
+                MainWindow.GameModel.Npc,
+                MainWindow.GameModel.Rules.ToArray(),
+                lockedCards
+            );
 
             IsDeckOptimizerRunning = false;
             updateTimer.Stop();
@@ -330,7 +494,10 @@ namespace FFTriadBuddy.UI
                 if (DeckSolver.IsSolverRunning)
                 {
                     optimizerWaitingForSolveId = DeckSolver.SolverTaskId;
-                    Logger.WriteLine("Optimizer history: waiting for final solver task: {0}", optimizerWaitingForSolveId);
+                    Logger.WriteLine(
+                        "Optimizer history: waiting for final solver task: {0}",
+                        optimizerWaitingForSolveId
+                    );
                 }
             }
         }
@@ -343,15 +510,26 @@ namespace FFTriadBuddy.UI
             if (sender != null)
             {
                 var timerInterval = ((DispatcherTimer)sender).Interval;
-                int secondsRemaining = DeckOptimizer.GetSecondsRemaining((int)timerInterval.TotalMilliseconds);
+                int secondsRemaining = DeckOptimizer.GetSecondsRemaining(
+                    (int)timerInterval.TotalMilliseconds
+                );
                 var tspan = TimeSpan.FromSeconds(secondsRemaining);
                 if (tspan.Hours > 0 || tspan.Minutes > 55)
                 {
-                    OptimizerTimeLeftDesc = string.Format("{0:D2}h:{1:D2}m:{2:D2}s", tspan.Hours, tspan.Minutes, tspan.Seconds);
+                    OptimizerTimeLeftDesc = string.Format(
+                        "{0:D2}h:{1:D2}m:{2:D2}s",
+                        tspan.Hours,
+                        tspan.Minutes,
+                        tspan.Seconds
+                    );
                 }
                 else if (tspan.Minutes > 0 || tspan.Seconds > 55)
                 {
-                    OptimizerTimeLeftDesc = string.Format("{0:D2}m:{1:D2}s", tspan.Minutes, tspan.Seconds);
+                    OptimizerTimeLeftDesc = string.Format(
+                        "{0:D2}m:{1:D2}s",
+                        tspan.Minutes,
+                        tspan.Seconds
+                    );
                 }
                 else
                 {
@@ -369,7 +547,13 @@ namespace FFTriadBuddy.UI
             {
                 optimizerFoundDeckDelay = true;
 
-                var bufferTimer = new DispatcherTimer(DispatcherPriority.Normal, App.Current.Dispatcher) { Interval = TimeSpan.FromSeconds(0.5) };
+                var bufferTimer = new DispatcherTimer(
+                    DispatcherPriority.Normal,
+                    App.Current.Dispatcher
+                )
+                {
+                    Interval = TimeSpan.FromSeconds(0.5),
+                };
                 bufferTimer.Tick += DeckOptimizerBufferTimer_Tick;
                 bufferTimer.Start();
             }
@@ -420,7 +604,11 @@ namespace FFTriadBuddy.UI
 
             if (switchToDeck != null)
             {
-                Logger.WriteLine("Optimizer history: switch back to win:{0:P0}, deck:{1}", currentChance.winChance, switchToDeck);
+                Logger.WriteLine(
+                    "Optimizer history: switch back to win:{0:P0}, deck:{1}",
+                    currentChance.winChance,
+                    switchToDeck
+                );
                 optimizerHistoryOverride = true;
                 MainWindow.GameModel.SetPlayerDeck(switchToDeck);
             }
@@ -430,7 +618,10 @@ namespace FFTriadBuddy.UI
         {
             if (isRegionMode)
             {
-                MainWindow.GameModel.SetGameRules(activeRegionRule1?.modOb, activeRegionRule2?.modOb);
+                MainWindow.GameModel.SetGameRules(
+                    activeRegionRule1?.modOb,
+                    activeRegionRule2?.modOb
+                );
             }
             else if (activeTournament != null)
             {

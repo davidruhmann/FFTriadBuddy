@@ -1,7 +1,7 @@
-﻿using MgAl2O4.Utils;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.IO;
 using System.Windows.Media.Imaging;
+using MgAl2O4.Utils;
 
 namespace FFTriadBuddy.UI
 {
@@ -14,7 +14,11 @@ namespace FFTriadBuddy.UI
         public Dictionary<string, BitmapImage> mapFlags;
 
         private static IconDB instance = new IconDB();
-        public static IconDB Get() { return instance; }
+
+        public static IconDB Get()
+        {
+            return instance;
+        }
 
         public void Load()
         {
@@ -65,7 +69,8 @@ namespace FFTriadBuddy.UI
                 var cardOb = cardDB.cards[idx];
                 if (cardOb != null && cardOb.IsValid())
                 {
-                    string loadPathSmall = "icons/" + cardOb.SmallIconId.ToString("000000") + ".png";
+                    string loadPathSmall =
+                        "icons/" + cardOb.SmallIconId.ToString("000000") + ".png";
                     var loadedImage = LoadImageFromAsset(loadPathSmall);
                     mapCardImages.Add(loadedImage);
 
@@ -94,11 +99,20 @@ namespace FFTriadBuddy.UI
         private void LoadCardRarities()
         {
             mapCardRarities = new Dictionary<ETriadCardRarity, BitmapImage>();
-            mapCardRarities.Add(ETriadCardRarity.Common, LoadImageFromAsset("parts/rarityCommon.png"));
-            mapCardRarities.Add(ETriadCardRarity.Uncommon, LoadImageFromAsset("parts/rarityUncommon.png"));
+            mapCardRarities.Add(
+                ETriadCardRarity.Common,
+                LoadImageFromAsset("parts/rarityCommon.png")
+            );
+            mapCardRarities.Add(
+                ETriadCardRarity.Uncommon,
+                LoadImageFromAsset("parts/rarityUncommon.png")
+            );
             mapCardRarities.Add(ETriadCardRarity.Rare, LoadImageFromAsset("parts/rarityRare.png"));
             mapCardRarities.Add(ETriadCardRarity.Epic, LoadImageFromAsset("parts/rarityEpic.png"));
-            mapCardRarities.Add(ETriadCardRarity.Legendary, LoadImageFromAsset("parts/rarityLegendary.png"));
+            mapCardRarities.Add(
+                ETriadCardRarity.Legendary,
+                LoadImageFromAsset("parts/rarityLegendary.png")
+            );
         }
 
         private void LoadFlags()
@@ -109,7 +123,7 @@ namespace FFTriadBuddy.UI
             mapFlags.Add("es", LoadImageFromAsset("flags/flag-spain.png"));
             mapFlags.Add("fr", LoadImageFromAsset("flags/flag-france.png"));
             mapFlags.Add("ja", LoadImageFromAsset("flags/flag-japan.png"));
-            mapFlags.Add("zh", LoadImageFromAsset("flags/flag-china.png"));
+            mapFlags.Add("zh", LoadImageFromAsset("flags/flag-taiwan.png"));
             mapFlags.Add("ko", LoadImageFromAsset("flags/flag-southkorea.png"));
         }
     }

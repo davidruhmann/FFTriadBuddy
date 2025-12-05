@@ -1,5 +1,4 @@
-﻿using MgAl2O4.Utils;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -9,6 +8,7 @@ using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading.Tasks;
+using MgAl2O4.Utils;
 
 namespace MgAl2O4.GoogleAPI
 {

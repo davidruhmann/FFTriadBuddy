@@ -1,7 +1,7 @@
-﻿using MgAl2O4.Utils;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
+using MgAl2O4.Utils;
 
 #if DEBUG
 

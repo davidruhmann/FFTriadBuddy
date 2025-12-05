@@ -1,8 +1,8 @@
-﻿using MgAl2O4.Utils;
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
+using MgAl2O4.Utils;
 
 namespace FFTriadBuddy
 {

@@ -1,9 +1,9 @@
-﻿using MgAl2O4.Utils;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using MgAl2O4.Utils;
 
 namespace FFTriadBuddy
 {

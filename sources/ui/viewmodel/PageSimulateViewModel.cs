@@ -26,37 +26,86 @@ namespace FFTriadBuddy.UI
         public DeckViewModel PlayerDeck { get; } = new DeckViewModel();
         public DeckViewModel RedKnownCards { get; } = new DeckViewModel();
         public DeckViewModel RedUnknownCards { get; } = new DeckViewModel();
-        public BulkObservableCollection<BoardCardVM> BoardCards { get; } = new BulkObservableCollection<BoardCardVM>();
+        public BulkObservableCollection<BoardCardVM> BoardCards { get; } =
+            new BulkObservableCollection<BoardCardVM>();
 
         public WinChanceViewModel WinChance { get; } = new WinChanceViewModel();
 
         private string descRules;
-        public string DescRules { get => descRules; set { if (value != descRules) { PropertySetAndNotify(value, ref descRules); } } }
+        public string DescRules
+        {
+            get => descRules;
+            set
+            {
+                if (value != descRules)
+                {
+                    PropertySetAndNotify(value, ref descRules);
+                }
+            }
+        }
 
         private bool waitingGameResult = false;
         private string descGameResult = null;
-        public string DescChanceAndResult => descGameResult == null ? WinChance.DescProbability : descGameResult;
+        public string DescChanceAndResult =>
+            descGameResult == null ? WinChance.DescProbability : descGameResult;
 
         private bool hasGameHint = false;
-        public bool HasGameHint { get => hasGameHint; set { if (value != hasGameHint) { PropertySetAndNotify(value, ref hasGameHint); OnPropertyChanged("DescGameHint"); } } }
-        public string DescGameHint => hasGameHint ? loc.strings.MainForm_Dynamic_Simulate_LastCardHint : loc.strings.MainForm_Simulate_Game_ListHint;
+        public bool HasGameHint
+        {
+            get => hasGameHint;
+            set
+            {
+                if (value != hasGameHint)
+                {
+                    PropertySetAndNotify(value, ref hasGameHint);
+                    OnPropertyChanged("DescGameHint");
+                }
+            }
+        }
+        public string DescGameHint =>
+            hasGameHint
+                ? loc.strings.MainForm_Dynamic_Simulate_LastCardHint
+                : loc.strings.MainForm_Simulate_Game_ListHint;
 
         private string descUndoButton;
-        public string DescUndoButton { get => descUndoButton; set => PropertySetAndNotify(value, ref descUndoButton); }
+        public string DescUndoButton
+        {
+            get => descUndoButton;
+            set => PropertySetAndNotify(value, ref descUndoButton);
+        }
 
         private int numUnknownToPlace = 0;
-        public int NumUnknownToPlace { get => numUnknownToPlace; set { PropertySetAndNotify(value, ref numUnknownToPlace); OnPropertyChanged("DescUnknownCards"); OnPropertyChanged("HasUnknownCards"); } }
-        public string DescUnknownCards => string.Format(loc.strings.MainForm_Simulate_Game_UnknownCards, numUnknownToPlace);
+        public int NumUnknownToPlace
+        {
+            get => numUnknownToPlace;
+            set
+            {
+                PropertySetAndNotify(value, ref numUnknownToPlace);
+                OnPropertyChanged("DescUnknownCards");
+                OnPropertyChanged("HasUnknownCards");
+            }
+        }
+        public string DescUnknownCards =>
+            string.Format(loc.strings.MainForm_Simulate_Game_UnknownCards, numUnknownToPlace);
         public bool HasUnknownCards => numUnknownToPlace > 0;
 
         private bool canStartWithBlue = false;
-        public bool CanStartWithBlue { get => canStartWithBlue; set => PropertySetAndNotify(value, ref canStartWithBlue); }
+        public bool CanStartWithBlue
+        {
+            get => canStartWithBlue;
+            set => PropertySetAndNotify(value, ref canStartWithBlue);
+        }
 
         private bool canSelectBlue = false;
-        public bool CanSelectBlue { get => canSelectBlue; set => PropertySetAndNotify(value, ref canSelectBlue); }
+        public bool CanSelectBlue
+        {
+            get => canSelectBlue;
+            set => PropertySetAndNotify(value, ref canSelectBlue);
+        }
 
         public int SpecialRuleSwitcherIdx => (int)SpecialRules.ActiveRule;
-        public int SpecialRuleSwitcherBoardIdx => (SpecialRules.ActiveRule == SimulateRulesViewModel.Rule.None) ? 0 : 1;
+        public int SpecialRuleSwitcherBoardIdx =>
+            (SpecialRules.ActiveRule == SimulateRulesViewModel.Rule.None) ? 0 : 1;
 
         private TriadGameSimulationState cachedLastState;
         private TriadGameModel.Move cachedLastMove;
@@ -65,24 +114,36 @@ namespace FFTriadBuddy.UI
         public ICommand CommandBlueFirst { get; private set; }
         public ICommand CommandRedUndo { get; private set; }
 
-        public string MainForm_Simulate_Debug_ForceCached => loc.strings.MainForm_Simulate_Debug_ForceCached;
+        public string MainForm_Simulate_Debug_ForceCached =>
+            loc.strings.MainForm_Simulate_Debug_ForceCached;
         public string MainForm_Simulate_Debug_Info => loc.strings.MainForm_Simulate_Debug_Info;
-        public string MainForm_Simulate_Game_ApplyRuleButton => loc.strings.MainForm_Simulate_Game_ApplyRuleButton;
-        public string MainForm_Simulate_Game_KnownCards => loc.strings.MainForm_Simulate_Game_KnownCards;
-        public string MainForm_Simulate_Game_SkipRuleButton => loc.strings.MainForm_Simulate_Game_SkipRuleButton;
-        public string MainForm_Simulate_Game_SpecialRule => loc.strings.MainForm_Simulate_Game_SpecialRule;
+        public string MainForm_Simulate_Game_ApplyRuleButton =>
+            loc.strings.MainForm_Simulate_Game_ApplyRuleButton;
+        public string MainForm_Simulate_Game_KnownCards =>
+            loc.strings.MainForm_Simulate_Game_KnownCards;
+        public string MainForm_Simulate_Game_SkipRuleButton =>
+            loc.strings.MainForm_Simulate_Game_SkipRuleButton;
+        public string MainForm_Simulate_Game_SpecialRule =>
+            loc.strings.MainForm_Simulate_Game_SpecialRule;
         public string MainForm_Simulate_Open_Hint => loc.strings.MainForm_Simulate_Open_Hint;
         public string MainForm_Simulate_Random_Info => loc.strings.MainForm_Simulate_Random_Info;
         public string MainForm_Simulate_ResetButton => loc.strings.MainForm_Simulate_ResetButton;
-        public string MainForm_Simulate_Roulette_Rule1 => loc.strings.MainForm_Simulate_Roulette_Rule1;
-        public string MainForm_Simulate_Roulette_Rule2 => loc.strings.MainForm_Simulate_Roulette_Rule2;
-        public string MainForm_Simulate_Roulette_Rule3 => loc.strings.MainForm_Simulate_Roulette_Rule3;
-        public string MainForm_Simulate_Roulette_Rule4 => loc.strings.MainForm_Simulate_Roulette_Rule4;
+        public string MainForm_Simulate_Roulette_Rule1 =>
+            loc.strings.MainForm_Simulate_Roulette_Rule1;
+        public string MainForm_Simulate_Roulette_Rule2 =>
+            loc.strings.MainForm_Simulate_Roulette_Rule2;
+        public string MainForm_Simulate_Roulette_Rule3 =>
+            loc.strings.MainForm_Simulate_Roulette_Rule3;
+        public string MainForm_Simulate_Roulette_Rule4 =>
+            loc.strings.MainForm_Simulate_Roulette_Rule4;
         public string MainForm_Simulate_RuleList => loc.strings.MainForm_Simulate_RuleList;
         public string MainForm_Simulate_WinChance => loc.strings.MainForm_Simulate_WinChance;
-        public string MainForm_Dynamic_Simulate_ChangeBlueHint => loc.strings.MainForm_Dynamic_Simulate_ChangeBlueHint;
-        public string MainForm_Dynamic_Simulate_SwapRuleButton => loc.strings.MainForm_Dynamic_Simulate_SwapRuleButton;
-        public string MainForm_Dynamic_Simulate_BlueStartButton => loc.strings.MainForm_Dynamic_Simulate_BlueStartButton;
+        public string MainForm_Dynamic_Simulate_ChangeBlueHint =>
+            loc.strings.MainForm_Dynamic_Simulate_ChangeBlueHint;
+        public string MainForm_Dynamic_Simulate_SwapRuleButton =>
+            loc.strings.MainForm_Dynamic_Simulate_SwapRuleButton;
+        public string MainForm_Dynamic_Simulate_BlueStartButton =>
+            loc.strings.MainForm_Dynamic_Simulate_BlueStartButton;
 
         public PageSimulateViewModel()
         {
@@ -121,10 +182,25 @@ namespace FFTriadBuddy.UI
             GameModel_OnGameStateChanged(mainVM.GameModel.GameState, null);
 
             CommandReset = new RelayCommand<object>((_) => MainWindow.GameModel.GameReset());
-            CommandBlueFirst = new RelayCommand<object>((_) => MainWindow.GameModel.GameStartBlue(), (_) => canStartWithBlue && SpecialRules.ActiveRule == SimulateRulesViewModel.Rule.None);
-            CommandRedUndo = new RelayCommand<object>((_) => { waitingGameResult = true; MainWindow.GameModel.GameUndoRed(); }, (_) => MainWindow.GameModel.UndoStateRed.Count > 0);
+            CommandBlueFirst = new RelayCommand<object>(
+                (_) => MainWindow.GameModel.GameStartBlue(),
+                (_) =>
+                    canStartWithBlue && SpecialRules.ActiveRule == SimulateRulesViewModel.Rule.None
+            );
+            CommandRedUndo = new RelayCommand<object>(
+                (_) =>
+                {
+                    waitingGameResult = true;
+                    MainWindow.GameModel.GameUndoRed();
+                },
+                (_) => MainWindow.GameModel.UndoStateRed.Count > 0
+            );
 
-            PlayerDeck.SetCustomSelect(new RelayCommand<CardViewModel>((card) => MainWindow.GameModel.SetGameForcedBlueCard(card.CardModel.cardOb)));
+            PlayerDeck.SetCustomSelect(
+                new RelayCommand<CardViewModel>(
+                    (card) => MainWindow.GameModel.SetGameForcedBlueCard(card.CardModel.cardOb)
+                )
+            );
             RedKnownCards.CanReceiveDropCards = false;
             RedUnknownCards.CanReceiveDropCards = false;
 
@@ -139,7 +215,10 @@ namespace FFTriadBuddy.UI
             UpdateCachedText();
         }
 
-        public void GameModel_OnGameStateChanged(TriadGameSimulationState state, TriadGameModel.Move move)
+        public void GameModel_OnGameStateChanged(
+            TriadGameSimulationState state,
+            TriadGameModel.Move move
+        )
         {
             var modelProxyDB = ModelProxyDB.Get();
             cachedLastState = state;
@@ -152,7 +231,10 @@ namespace FFTriadBuddy.UI
                 var deckCardOb = state.deckBlue.GetCard(idx);
 
                 cardVM.IsPreview = (move != null) && (move.Card == deckCardOb);
-                cardVM.CardModel = (!cardVM.IsPreview && state.deckBlue.IsPlaced(idx)) ? null : modelProxyDB.GetCardProxy(deckCardOb);
+                cardVM.CardModel =
+                    (!cardVM.IsPreview && state.deckBlue.IsPlaced(idx))
+                        ? null
+                        : modelProxyDB.GetCardProxy(deckCardOb);
             }
 
             var hasPendingInteractiveRules = VerifyInteractiveRules(state);
@@ -179,17 +261,39 @@ namespace FFTriadBuddy.UI
                     }
                 }
 
-                NumUnknownToPlace = 5 - numKnownRed - state.deckRed.numUnknownPlaced;
-                if (NumUnknownToPlace > 0)
+                if (MainWindow?.GameModel?.IsPlayerVsPlayer == true)
                 {
-                    SyncDeckVM(RedUnknownCards, state.deckRed.deck.unknownCardPool);
-                    for (int idx = 0; idx < state.deckRed.deck.unknownCardPool.Count; idx++)
+                    // In PvP mode, show all cards in unknown pool for selection
+                    var allCards = new List<TriadCard>();
+                    var cardDB = TriadCardDB.Get();
+                    if (cardDB != null && cardDB.cards != null)
                     {
-                        var isPlaced = state.deckRed.IsPlaced(numKnownRed + idx);
-                        RedUnknownCards.Cards[idx].IsShowingDetails = !isPlaced;
-                        if (isPlaced)
+                        for (int idx = 0; idx < cardDB.cards.Count; idx++)
                         {
-                            RedUnknownCards.Cards[idx].CardModel = null;
+                            var card = cardDB.cards[idx];
+                            if (card != null && card.IsValid())
+                            {
+                                allCards.Add(card);
+                            }
+                        }
+                    }
+                    SyncDeckVM(RedUnknownCards, allCards);
+                    NumUnknownToPlace = 5 - numKnownRed; // In PvP, we don't know how many unknown cards remain
+                }
+                else
+                {
+                    NumUnknownToPlace = 5 - numKnownRed - state.deckRed.numUnknownPlaced;
+                    if (NumUnknownToPlace > 0)
+                    {
+                        SyncDeckVM(RedUnknownCards, state.deckRed.deck.unknownCardPool);
+                        for (int idx = 0; idx < state.deckRed.deck.unknownCardPool.Count; idx++)
+                        {
+                            var isPlaced = state.deckRed.IsPlaced(numKnownRed + idx);
+                            RedUnknownCards.Cards[idx].IsShowingDetails = !isPlaced;
+                            if (isPlaced)
+                            {
+                                RedUnknownCards.Cards[idx].CardModel = null;
+                            }
                         }
                     }
                 }
@@ -240,15 +344,40 @@ namespace FFTriadBuddy.UI
 
         private void GameModel_OnNpcChanged(TriadNpc npcOb)
         {
-            SyncDeckVM(RedKnownCards, npcOb.Deck.knownCards);
-            SyncDeckVM(RedUnknownCards, npcOb.Deck.unknownCardPool);
+            if (MainWindow?.GameModel?.IsPlayerVsPlayer == true)
+            {
+                // In PvP mode, show all cards in unknown pool for selection
+                var allCards = new List<TriadCard>();
+                var cardDB = TriadCardDB.Get();
+                if (cardDB != null && cardDB.cards != null)
+                {
+                    for (int idx = 0; idx < cardDB.cards.Count; idx++)
+                    {
+                        var card = cardDB.cards[idx];
+                        if (card != null && card.IsValid())
+                        {
+                            allCards.Add(card);
+                        }
+                    }
+                }
+                var knownCards =
+                    MainWindow.GameModel.GameState?.deckRed?.deck?.knownCards
+                    ?? new List<TriadCard>();
+                SyncDeckVM(RedKnownCards, knownCards);
+                SyncDeckVM(RedUnknownCards, allCards);
+            }
+            else
+            {
+                SyncDeckVM(RedKnownCards, npcOb?.Deck?.knownCards ?? new List<TriadCard>());
+                SyncDeckVM(RedUnknownCards, npcOb?.Deck?.unknownCardPool ?? new List<TriadCard>());
+            }
         }
 
         private void PageInfo_OnSettingsChanged(object sender, SettingsEventArgs e)
         {
             if (e.Type == SettingsEventArgs.Setting.UseSmallIcons)
             {
-                // updating just IsUsingImageBig is causing weird artifacts, rebuild entire VM 
+                // updating just IsUsingImageBig is causing weird artifacts, rebuild entire VM
                 // this isn't changing often (or hopefully: at all)
 
                 BoardCards.Clear();
@@ -285,26 +414,43 @@ namespace FFTriadBuddy.UI
 
         private bool VerifyInteractiveRules(TriadGameSimulationState state)
         {
-            var pendingUIRules = (state.numCardsPlaced == 0) ? (MainWindow.GameModel.Solver.simulation.specialRules & ~state.resolvedSpecial) : ETriadGameSpecialMod.None;
+            var pendingUIRules =
+                (state.numCardsPlaced == 0)
+                    ? (MainWindow.GameModel.Solver.simulation.specialRules & ~state.resolvedSpecial)
+                    : ETriadGameSpecialMod.None;
             if (pendingUIRules != ETriadGameSpecialMod.None)
             {
-                if ((pendingUIRules & ETriadGameSpecialMod.RandomizeRule) != ETriadGameSpecialMod.None)
+                if (
+                    (pendingUIRules & ETriadGameSpecialMod.RandomizeRule)
+                    != ETriadGameSpecialMod.None
+                )
                 {
                     SpecialRules.RequestRuleRoulette();
                 }
-                else if ((pendingUIRules & ETriadGameSpecialMod.RandomizeBlueDeck) != ETriadGameSpecialMod.None)
+                else if (
+                    (pendingUIRules & ETriadGameSpecialMod.RandomizeBlueDeck)
+                    != ETriadGameSpecialMod.None
+                )
                 {
                     SpecialRules.RequestRuleRandom();
                 }
-                else if ((pendingUIRules & ETriadGameSpecialMod.SwapCards) != ETriadGameSpecialMod.None)
+                else if (
+                    (pendingUIRules & ETriadGameSpecialMod.SwapCards) != ETriadGameSpecialMod.None
+                )
                 {
                     SpecialRules.RequestRuleSwap();
                 }
-                else if ((pendingUIRules & ETriadGameSpecialMod.SelectVisible3) != ETriadGameSpecialMod.None)
+                else if (
+                    (pendingUIRules & ETriadGameSpecialMod.SelectVisible3)
+                    != ETriadGameSpecialMod.None
+                )
                 {
                     SpecialRules.RequestRuleXOpen(3);
                 }
-                else if ((pendingUIRules & ETriadGameSpecialMod.SelectVisible5) != ETriadGameSpecialMod.None)
+                else if (
+                    (pendingUIRules & ETriadGameSpecialMod.SelectVisible5)
+                    != ETriadGameSpecialMod.None
+                )
                 {
                     SpecialRules.RequestRuleXOpen(5);
                 }
@@ -324,7 +470,10 @@ namespace FFTriadBuddy.UI
                 string ruleName = rule.GetLocalizedName();
                 if (ruleName.Length > 0)
                 {
-                    if (desc.Length > 0) { desc += ", "; }
+                    if (desc.Length > 0)
+                    {
+                        desc += ", ";
+                    }
                     desc += ruleName;
                 }
             }
@@ -337,9 +486,15 @@ namespace FFTriadBuddy.UI
             string newGameResult = null;
             switch (MainWindow.GameModel.GameState.state)
             {
-                case ETriadGameState.BlueWins: newGameResult = loc.strings.MainForm_Dynamic_Simulate_EndGame_BlueWin; break;
-                case ETriadGameState.BlueDraw: newGameResult = loc.strings.MainForm_Dynamic_Simulate_EndGame_BlueDraw; break;
-                case ETriadGameState.BlueLost: newGameResult = loc.strings.MainForm_Dynamic_Simulate_EndGame_BlueLost; break;
+                case ETriadGameState.BlueWins:
+                    newGameResult = loc.strings.MainForm_Dynamic_Simulate_EndGame_BlueWin;
+                    break;
+                case ETriadGameState.BlueDraw:
+                    newGameResult = loc.strings.MainForm_Dynamic_Simulate_EndGame_BlueDraw;
+                    break;
+                case ETriadGameState.BlueLost:
+                    newGameResult = loc.strings.MainForm_Dynamic_Simulate_EndGame_BlueLost;
+                    break;
                 default:
                     if (waitingGameResult)
                     {
@@ -353,8 +508,11 @@ namespace FFTriadBuddy.UI
             OnPropertyChanged("DescChanceAndResult");
 
             bool hasLastRedReminder = false;
-            if (MainWindow.GameModel.GameState.numCardsPlaced == (MainWindow.GameModel.GameState.board.Length - 1) &&
-                MainWindow.GameModel.GameState.state == ETriadGameState.InProgressRed)
+            if (
+                MainWindow.GameModel.GameState.numCardsPlaced
+                    == (MainWindow.GameModel.GameState.board.Length - 1)
+                && MainWindow.GameModel.GameState.state == ETriadGameState.InProgressRed
+            )
             {
                 foreach (TriadGameModifier mod in MainWindow.GameModel.Solver.simulation.modifiers)
                 {
@@ -363,8 +521,10 @@ namespace FFTriadBuddy.UI
             }
 
             HasGameHint = hasLastRedReminder;
-            DescUndoButton = (MainWindow.GameModel.GameState.numCardsPlaced == 0) ? loc.strings.MainForm_Dynamic_Simulate_RedStartButton :
-                    loc.strings.MainForm_Simulate_UndoRedMoveButton;
+            DescUndoButton =
+                (MainWindow.GameModel.GameState.numCardsPlaced == 0)
+                    ? loc.strings.MainForm_Dynamic_Simulate_RedStartButton
+                    : loc.strings.MainForm_Simulate_UndoRedMoveButton;
         }
 
         public bool IsCardDropAllowed(CardViewModel sourceCard, object sourceContainer)
@@ -383,14 +543,29 @@ namespace FFTriadBuddy.UI
             destCard.CardDragMode = ECardDragMode.None;
         }
 
-        public void OnCardDrop(CardViewModel sourceCard, CardViewModel destCard, object sourceContainer)
+        public void OnCardDrop(
+            CardViewModel sourceCard,
+            CardViewModel destCard,
+            object sourceContainer
+        )
         {
             destCard.CardDragMode = ECardDragMode.None;
 
             var sourceDeck = sourceContainer as DeckViewModel;
             if (sourceDeck == RedKnownCards || sourceDeck == RedUnknownCards)
             {
-                MainWindow.GameModel.SetGameRedCard(sourceCard.CardModel.cardOb, destCard.OwnerIndex);
+                MainWindow.GameModel.SetGameRedCard(
+                    sourceCard.CardModel.cardOb,
+                    destCard.OwnerIndex
+                );
+            }
+            // In PvP mode, also allow dropping from all cards (card picker)
+            else if (MainWindow.GameModel.IsPlayerVsPlayer && sourceCard.CardModel != null)
+            {
+                MainWindow.GameModel.SetGameRedCard(
+                    sourceCard.CardModel.cardOb,
+                    destCard.OwnerIndex
+                );
             }
         }
     }
