@@ -39,6 +39,24 @@ namespace FFTriadBuddy.UI
         private bool isOverlayActive = false;
         public bool IsOverlayActive { get => isOverlayActive; set => PropertySetAndNotify(value, ref isOverlayActive); }
 
+        private bool isPlayerRed = false; // 預設為藍方，false=藍方，true=紅方
+        public bool IsPlayerRed
+        {
+            get => isPlayerRed;
+            set
+            {
+                if (value != isPlayerRed)
+                {
+                    PropertySetAndNotify(value, ref isPlayerRed);
+                    // 通知 OverlayWindowViewModel 更新
+                    if (MainWindow?.Overlay != null)
+                    {
+                        MainWindow.Overlay.NotifyPlayerSideChanged();
+                    }
+                }
+            }
+        }
+
         private Mode activeMode = Mode.Info;
         public Mode ActiveMode { get => activeMode; set { PropertySetAndNotify(value, ref activeMode); OnPropertyChanged("ActiveModeSwitcherIdx"); } }
         public int ActiveModeSwitcherIdx => (int)ActiveMode;

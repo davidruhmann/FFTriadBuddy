@@ -176,6 +176,7 @@ namespace FFTriadBuddy
         public Rectangle GetRuleBox() { return cachedRuleBox; }
         public Rectangle GetTimerScanBox() { return cachedTimerScanBox; }
         public Rectangle GetBlueCardBox(int idx) { return cachedBlueCards[idx]; }
+        public Rectangle GetRedCardBox(int idx) { return cachedRedCards[idx]; }
         public Rectangle GetBoardCardBox(int idx) { return cachedBoardCards[idx]; }
         public static Size GetDigitHashSize() { return digitHashSize; }
 
@@ -307,21 +308,32 @@ namespace FFTriadBuddy
                             bool hasLockedBlueCards = false;
                             for (int Idx = 0; Idx < 5; Idx++)
                             {
+                                // 總是掃描藍方手牌（紅方也需要知道藍方的卡牌）
                                 CardState blueCardState = ParseCard(bitmap, cachedBlueCards[Idx], "blue" + Idx, ECardLocation.BlueDeck);
                                 blueCardState.locationContext = Idx;
                                 cachedCardState.Add(blueCardState);
+
+                                // 如果藍方手牌是背面（Hidden 或 Locked），設為 null（不明牌，跳過）
+                                if (blueCardState.state == ECardState.Hidden || blueCardState.state == ECardState.Locked)
+                                {
+                                    cachedGameState.blueDeck[Idx] = null;
+                                }
+                                else
+                                {
+                                    cachedGameState.blueDeck[Idx] = blueCardState.card;
+                                }
+                                
+                                if (blueCardState.state == ECardState.Locked)
+                                {
+                                    hasLockedBlueCards = true;
+                                }
 
                                 CardState redCardState = ParseCard(bitmap, cachedRedCards[Idx], "red" + Idx, ECardLocation.RedDeck);
                                 redCardState.location = ECardLocation.RedDeck;
                                 redCardState.locationContext = Idx;
                                 cachedCardState.Add(redCardState);
 
-                                cachedGameState.blueDeck[Idx] = blueCardState.card;
                                 cachedGameState.redDeck[Idx] = redCardState.card;
-                                if (blueCardState.state == ECardState.Locked)
-                                {
-                                    hasLockedBlueCards = true;
-                                }
                             }
 
                             cachedGameState.forcedBlueCard = null;
@@ -1049,6 +1061,9 @@ namespace FFTriadBuddy
 
             bool verboseDebug = screenAnalyzer.debugScannerContext == debugName;
             bool isBoardCard = debugName.StartsWith("board");
+            // 手牌卡片也需要使用相同的逻辑来选择中间的 "^" 形状（特典卡识别）
+            bool isHandCard = debugName.StartsWith("blue") || debugName.StartsWith("red");
+            bool needsCenterSelection = isBoardCard || isHandCard; // 牌桌卡片和手牌卡片都需要选择中间
 
             //Rectangle avgColorRect = new Rectangle(startX, exactBottomY - 1, (endX - startX) / 3, Math.Max(2, scanHeight - 2));
             //FastPixelHSV avgColor = ImageUtils.GetAverageColor(bitmap, avgColorRect);
@@ -1067,6 +1082,13 @@ namespace FFTriadBuddy
             int bestXMax = 0;
             int abortCounter = 5;
             bool canContinueX = false;
+
+            // 對於牌桌卡片，優先選擇最接近幾何中心的檢測結果（避免檢測到特典卡兩側的凸起）
+            // 記錄所有候選位置及其距離幾何中心的距離
+            int bestCenterDist = int.MaxValue;
+            int bestCenterXMin = 0;
+            int bestCenterXMax = 0;
+            int bestCenterH = 0;
 
             int offsetH = 0;
             for (int scanX = startX; scanX < endX; scanX++)
@@ -1105,6 +1127,9 @@ namespace FFTriadBuddy
                     break;
                 }
 
+                // 計算當前位置到幾何中心的距離
+                int centerDist = Math.Abs(scanX - geometricMidX);
+
                 if (bestH < spanH)
                 {
                     bestH = spanH;
@@ -1121,19 +1146,69 @@ namespace FFTriadBuddy
                     canContinueX = false;
                     if (bestH > 1) { abortCounter--; }
                 }
+
+                // 對於牌桌卡片和手牌卡片，記錄最接近幾何中心且高度足夠的候選位置
+                // 這可以避免檢測到特典卡兩側的凸起
+                if (needsCenterSelection && spanH >= scanHeight * 2 / 3)
+                {
+                    if (centerDist < bestCenterDist || (centerDist == bestCenterDist && spanH > bestCenterH))
+                    {
+                        bestCenterDist = centerDist;
+                        bestCenterXMin = scanX;
+                        bestCenterXMax = scanX;
+                        bestCenterH = spanH;
+                    }
+                    else if (centerDist == bestCenterDist && spanH == bestCenterH)
+                    {
+                        bestCenterXMax = scanX;
+                    }
+                }
             }
 
             int detectedMidX = geometricMidX;
             if (bestH > 0)
             {
-                detectedMidX = (bestXMin + bestXMax) / 2;
+                // 對於牌桌卡片和手牌卡片，如果找到了更接近幾何中心的候選位置，優先使用它
+                // 這可以避免檢測到特典卡兩側的凸起，而是選擇中間的 "^" 形狀
+                if (needsCenterSelection && bestCenterH > 0)
+                {
+                    int bestDetectedMidX = (bestXMin + bestXMax) / 2;
+                    int bestCenterDetectedMidX = (bestCenterXMin + bestCenterXMax) / 2;
+                    
+                    int bestDeviation = Math.Abs(bestDetectedMidX - geometricMidX);
+                    int bestCenterDeviation = Math.Abs(bestCenterDetectedMidX - geometricMidX);
+                    
+                    // 如果最接近中心的候選位置偏差明顯更小，使用它
+                    // 或者如果最高檢測位置的偏差太大，使用最接近中心的候選位置
+                    int maxDeviation = cardRect.Width / 8;
+                    if (bestCenterDeviation < bestDeviation * 2 / 3 || bestDeviation > maxDeviation)
+                    {
+                        detectedMidX = bestCenterDetectedMidX;
+                        bestH = bestCenterH;
+                        bestXMin = bestCenterXMin;
+                        bestXMax = bestCenterXMax;
+                        if (verboseDebug) { Logger.WriteLine("FindExactCardMidX[{0}]: using center-closest detection {1} (dev:{2}) instead of highest {3} (dev:{4})", 
+                            debugName, detectedMidX, bestCenterDeviation, bestDetectedMidX, bestDeviation); }
+                    }
+                    else
+                    {
+                        detectedMidX = bestDetectedMidX;
+                    }
+                }
+                else
+                {
+                    detectedMidX = (bestXMin + bestXMax) / 2;
+                }
                 
-                // 對於牌桌上的卡片，檢查檢測結果是否合理
+                // 對於牌桌上的卡片和手牌卡片，檢查檢測結果是否合理
                 // 如果檢測到的中心點偏離幾何中心太遠，可能是誤檢測（特別是特典卡）
-                if (isBoardCard)
+                // 牌桌卡片對檢測準確性要求更高，因為數字位置會影響辨識結果
+                // 手牌卡片也需要類似的檢查，以確保特典卡識別的準確性
+                if (needsCenterSelection)
                 {
                     int deviation = Math.Abs(detectedMidX - geometricMidX);
-                    int maxDeviation = cardRect.Width / 6; // 允許的最大偏差為卡片寬度的 1/6
+                    // 牌桌卡片和手牌卡片都使用更嚴格的偏差限制（1/8）以確保特典卡識別準確
+                    int maxDeviation = cardRect.Width / 8;
                     
                     // 檢查對稱性：計算檢測到的中心點相對於掃描範圍的對稱性
                     int scanRange = endX - startX;
@@ -1144,9 +1219,16 @@ namespace FFTriadBuddy
                     // 檢查檢測質量：如果檢測到的區域太小，可能是特典卡導致的不準確檢測
                     bool lowQualityDetection = (bestH < scanHeight * 2 / 3) && (bestXMax - bestXMin < scanRange / 3);
                     
+                    // 對於牌桌卡片，使用更嚴格的檢查標準
                     // 如果偏差太大、明顯不對稱、或檢測質量低，使用幾何中心
-                    // 這對於特典卡（卡面設計不同）特別重要
-                    if (deviation > maxDeviation || (symmetryDiff > scanRange / 4 && bestH < scanHeight) || lowQualityDetection)
+                    // 這對於特典卡（卡面設計不同）特別重要，因為特典卡的 "^" 形狀可能不存在或位置不同
+                    // 特典卡可能有兩側的凸起，所以如果檢測到的位置不在中間區域，直接使用幾何中心
+                    bool isUnreliable = deviation > maxDeviation || 
+                                       (symmetryDiff > scanRange / 5 && bestH < scanHeight) || // 更嚴格的對稱性檢查（1/5 而不是 1/4）
+                                       lowQualityDetection ||
+                                       (bestH < scanHeight && deviation > cardRect.Width / 12); // 如果檢測高度不足且偏差較大，視為不可靠
+                    
+                    if (isUnreliable)
                     {
                         if (verboseDebug) { Logger.WriteLine("FindExactCardMidX[{0}]: detected center {1} unreliable (dev:{2}, max:{3}, sym:{4}, quality:{5}), using geometric {6}", 
                             debugName, detectedMidX, deviation, maxDeviation, symmetryDiff, bestH, geometricMidX); }
@@ -1274,7 +1356,9 @@ namespace FFTriadBuddy
             }
             
             cardState.sideInfo[0].scanBox = new Rectangle(numberBoxMidX - (digitWidth / 2), numberBox.Top, digitHeight, digitHeight);
-            cardState.sideInfo[1].scanBox = new Rectangle(numberBoxMidX + (digitWidth * rightDigitOffset / 100), numberBoxMidY - (digitHeight / 2), digitHeight, digitHeight);
+            // 右側數字辨識區域：往右增加一點（增加寬度，讓辨識區域更寬）
+            int rightDigitWidth = digitWidth + (digitWidth * 10 / 100); // 增加 10% 的寬度
+            cardState.sideInfo[1].scanBox = new Rectangle(numberBoxMidX + (digitWidth * rightDigitOffset / 100), numberBoxMidY - (digitHeight / 2), rightDigitWidth, digitHeight);
             cardState.sideInfo[2].scanBox = new Rectangle(numberBoxMidX - (digitWidth / 2), numberBox.Bottom - digitHeight, digitHeight, digitHeight);
             cardState.sideInfo[3].scanBox = new Rectangle(numberBoxMidX - (digitWidth * 150 / 100), numberBoxMidY - (digitHeight / 2), digitHeight, digitHeight);
 

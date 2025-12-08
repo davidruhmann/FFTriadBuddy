@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using MgAl2O4.Utils;
 
 namespace FFTriadBuddy.UI
@@ -279,6 +280,37 @@ namespace FFTriadBuddy.UI
             {
                 opponentDeck = CreatePlayerVsPlayerOpponentDeck();
                 opponentPlayerDeck = opponentDeck;
+            }
+
+            // 如果 NPC 是"玩家"（ID 130）且 opponentDeck 為 null 或空的，創建一個包含 unknownCardPool 的牌組
+            if (!isPlayerVsPlayer && Npc != null && Npc.Id == 130)
+            {
+                if (opponentDeck == null || (opponentDeck.knownCards.Count == 0 && opponentDeck.unknownCardPool.Count == 0))
+                {
+                    // 創建一個包含 unknownCardPool 的牌組（用於模擬）
+                    const int maxUnknownPoolSize = 10;
+                    var allCards = new List<TriadCard>();
+                    var cardDB = TriadCardDB.Get();
+                    if (cardDB != null && cardDB.cards != null)
+                    {
+                        for (int idx = 0; idx < cardDB.cards.Count; idx++)
+                        {
+                            var card = cardDB.cards[idx];
+                            if (card != null && card.IsValid())
+                            {
+                                allCards.Add(card);
+                            }
+                        }
+                        allCards = allCards.OrderByDescending(c => c.OptimizerScore).Take(maxUnknownPoolSize).ToList();
+                    }
+                    
+                    if (opponentDeck == null)
+                    {
+                        opponentDeck = new TriadDeck();
+                    }
+                    opponentDeck.unknownCardPool = allCards;
+                    opponentDeck.UpdateDeckId();
+                }
             }
 
             // Ensure we have valid decks before starting simulation

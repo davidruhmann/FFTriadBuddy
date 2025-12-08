@@ -52,8 +52,22 @@
         </Style>
     </Window.Resources>
     <Canvas x:Name="canvas">
-        <Rectangle Height="50" Canvas.Left="250" Canvas.Top="10" Width="50" Stroke="Turquoise" StrokeThickness="5" IsHitTestVisible="False" 
-                   local:CanvasExtensions.ScreenBounds="{Binding MarkerDeck}" local:CanvasExtensions.AutoHide="True"/>
+        <Rectangle Height="50" Canvas.Left="250" Canvas.Top="10" Width="50" StrokeThickness="5" IsHitTestVisible="False" 
+                   local:CanvasExtensions.ScreenBounds="{Binding MarkerDeck}" local:CanvasExtensions.AutoHide="True">
+            <Rectangle.Style>
+                <Style TargetType="{x:Type Rectangle}">
+                    <Setter Property="Stroke" Value="Red"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding MarkerDeck.Result}" Value="Win">
+                            <Setter Property="Stroke" Value="Lime"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding MarkerDeck.Result}" Value="Draw">
+                            <Setter Property="Stroke" Value="Gold"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Rectangle.Style>
+        </Rectangle>
         <Rectangle Height="50" Canvas.Left="305" Canvas.Top="10" Width="50" StrokeThickness="5" IsHitTestVisible="False"
                    local:CanvasExtensions.ScreenBounds="{Binding MarkerBoard}" local:CanvasExtensions.AutoHide="True">
             <Rectangle.Style>

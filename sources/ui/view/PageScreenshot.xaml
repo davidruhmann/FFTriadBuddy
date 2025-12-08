@@ -36,6 +36,9 @@
                 </Viewbox>
                 <TextBlock Text="{Binding MainForm_Screenshot_CurrentState}" Margin="5,-1,0,0"/>
                 <TextBlock Text="{Binding DescAnalyzerState}" Margin="5,-1,0,0"/>
+                <TextBlock Text="玩家:" Margin="15,0,5,0" VerticalAlignment="Center"/>
+                <RadioButton x:Name="radioPlayerBlue" Content="藍方" GroupName="PlayerSide" IsChecked="{Binding IsPlayerRed, Converter={StaticResource convInverse}, Mode=OneWay}" Click="RadioPlayerBlue_OnClick" Margin="5,0"/>
+                <RadioButton x:Name="radioPlayerRed" Content="紅方" GroupName="PlayerSide" IsChecked="{Binding IsPlayerRed, Mode=OneWay}" Click="RadioPlayerRed_OnClick" Margin="5,0"/>
             </StackPanel>
         </Border>
         <Grid Grid.Row="2">

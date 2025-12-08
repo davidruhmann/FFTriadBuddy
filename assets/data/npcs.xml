@@ -978,4 +978,8 @@
     <reward id="442" />
     <reward id="443" />
   </npc>
+  <npc id="130" mx="0" my="0">
+    <deckA id0="0" id1="0" id2="0" id3="0" id4="0" />
+    <deckV id0="0" id1="0" id2="0" id3="0" id4="0" />
+  </npc>
 </root>

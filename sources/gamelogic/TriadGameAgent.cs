@@ -162,6 +162,7 @@ namespace FFTriadBuddy
         protected float currentProgress = 0;
         protected int sessionSeed = 0;
         private Random failsafeRandStream = null;
+        protected ETriadGameState rootLevelPlayerState = ETriadGameState.InProgressBlue; // 記錄根層級的玩家狀態
 
         public override float GetProgress()
         {
@@ -182,6 +183,9 @@ namespace FFTriadBuddy
             cardIdx = -1;
             boardPos = -1;
 
+            // 記錄根層級的玩家狀態，用於後續計算正確的勝率
+            rootLevelPlayerState = gameState.state;
+            
             bool isFinished = IsFinished(gameState, out solverResult);
             if (!isFinished && IsInitialized())
             {
@@ -193,19 +197,43 @@ namespace FFTriadBuddy
 
         protected bool IsFinished(TriadGameSimulationState gameState, out SolverResult gameResult)
         {
-            // end game conditions, owner always fixed as blue
+            // end game conditions
+            // 根據根層級的玩家來計算正確的勝率
+            bool isRootLevelRedPlayer = (rootLevelPlayerState == ETriadGameState.InProgressRed);
+            
             switch (gameState.state)
             {
                 case ETriadGameState.BlueWins:
-                    gameResult = new SolverResult(1, 0, 1);
+                    // 藍方獲勝
+                    if (isRootLevelRedPlayer)
+                    {
+                        // 根層級是紅方，藍方獲勝 = 紅方輸
+                        gameResult = new SolverResult(0, 0, 1);
+                    }
+                    else
+                    {
+                        // 根層級是藍方，藍方獲勝 = 藍方贏
+                        gameResult = new SolverResult(1, 0, 1);
+                    }
                     return true;
 
                 case ETriadGameState.BlueDraw:
+                    // 平局
                     gameResult = new SolverResult(0, 1, 1);
                     return true;
 
                 case ETriadGameState.BlueLost:
-                    gameResult = new SolverResult(0, 0, 1);
+                    // 藍方輸 = 紅方獲勝
+                    if (isRootLevelRedPlayer)
+                    {
+                        // 根層級是紅方，紅方獲勝 = 紅方贏
+                        gameResult = new SolverResult(1, 0, 1);
+                    }
+                    else
+                    {
+                        // 根層級是藍方，紅方獲勝 = 藍方輸
+                        gameResult = new SolverResult(0, 0, 1);
+                    }
                     return true;
 
                 default: break;
@@ -229,13 +257,24 @@ namespace FFTriadBuddy
             if (isRootLevel)
             {
                 currentProgress = 0.0f;
+                // 記錄根層級的玩家狀態，用於後續計算正確的勝率
+                rootLevelPlayerState = gameState.state;
             }
 
             float numWinsTotal = 0;
             float numDrawsTotal = 0;
             long numGamesTotal = 0;
 
+            // 調試：只在有問題時記錄 SearchActionSpace 開始時的 availableCardMask
+            // (已移除正常情況下的詳細日誌以減少 log 文件大小)
+
             solver.FindAvailableActions(gameState, out int availBoardMask, out int numAvailBoard, out int availCardsMask, out int numAvailCards);
+            
+            // 調試：記錄 FindAvailableActions 返回的 availCardsMask
+            if (isRootLevel && gameState.state == ETriadGameState.InProgressBlue && availCardsMask == 0)
+            {
+                Logger.WriteLine("  WARNING: SearchActionSpace (root): availCardsMask=0! deckBlue.availableCardMask={0}", gameState.deckBlue.availableCardMask);
+            }
             if (numAvailCards > 0 && numAvailBoard > 0)
             {
                 var turnOwner = (gameState.state == ETriadGameState.InProgressBlue) ? ETriadCardOwner.Blue : ETriadCardOwner.Red;
@@ -276,13 +315,27 @@ namespace FFTriadBuddy
                             {
                                 gameStateCopy.forcedCardIdx = -1;
                                 branchResult = SearchActionSpace(solver, gameStateCopy, searchLevel + 1, out _, out _, out _);
+                                
+                                // 調試：如果返回的結果是 Zero，記錄警告
+                                if (isRootLevel && searchLevel == 0 && branchResult.numGames == 0)
+                                {
+                                    Logger.WriteLine($"  WARNING: branchResult for card[{cardIdx}] at board[{boardIdx}] has numGames=0! This may indicate a problem with the solver.");
+                                }
                             }
 
 #if DEBUG
                             if ((debugFlags & DebugFlags.ShowMoveDetails) != DebugFlags.None && isRootLevel) { Logger.WriteLine($"  board[{boardIdx}], card[{cardIdx}] = {branchResult}"); }
 #endif // DEBUG
+                            // 調試：記錄所有位置的評估結果
+                            // 已移除詳細的評估日誌以減少 log 文件大小
+                            // 只在選擇時記錄（見下面的 >>> SELECTED 日誌）
+                            
                             if (branchResult.IsBetterThan(bestActionResult) || !hasValidPlacements)
                             {
+                                if (isRootLevel && searchLevel == 0)
+                                {
+                                    Logger.WriteLine($"  >>> SELECTED: card[{cardIdx}] at board[{boardIdx}], replacing previous best (card[{bestCardIdx}] at board[{bestBoardPos}])");
+                                }
                                 bestActionResult = branchResult;
                                 bestCardIdx = cardIdx;
                                 bestBoardPos = boardIdx;
@@ -292,6 +345,12 @@ namespace FFTriadBuddy
                             numDrawsTotal += branchResult.numDraws;
                             numGamesTotal += branchResult.numGames;
                             hasValidPlacements = true;
+                            
+                            // 調試：如果 numGames 為 0，記錄警告
+                            if (isRootLevel && searchLevel == 0 && branchResult.numGames == 0)
+                            {
+                                Logger.WriteLine($"  WARNING: branchResult for card[{cardIdx}] at board[{boardIdx}] has numGames=0! branchResult={branchResult}");
+                            }
                         }
                     }
                 }
@@ -299,6 +358,7 @@ namespace FFTriadBuddy
                 if (!hasValidPlacements)
                 {
                     // failsafe in case simulation runs into any issues
+                    // 確保即使所有 PlaceCard 都失敗，也能返回一個有效的移動
                     if (failsafeRandStream == null)
                     {
                         failsafeRandStream = new Random(sessionSeed);
@@ -306,6 +366,31 @@ namespace FFTriadBuddy
 
                     bestCardIdx = TriadGameAgentRandom.PickRandomBitFromMask(availCardsMask, failsafeRandStream.Next(numAvailCards));
                     bestBoardPos = TriadGameAgentRandom.PickRandomBitFromMask(availBoardMask, failsafeRandStream.Next(numAvailBoard));
+                    
+                    // 確保 failsafe 選擇的移動是有效的
+                    // 如果 PickRandomBitFromMask 返回 -1（不應該發生，但為了安全起見），使用第一個可用的移動
+                    if (bestCardIdx < 0)
+                    {
+                        for (int cardIdx = 0; cardIdx < TriadDeckInstance.maxAvailableCards; cardIdx++)
+                        {
+                            if ((availCardsMask & (1 << cardIdx)) != 0)
+                            {
+                                bestCardIdx = cardIdx;
+                                break;
+                            }
+                        }
+                    }
+                    if (bestBoardPos < 0)
+                    {
+                        for (int boardIdx = 0; boardIdx < gameState.board.Length; boardIdx++)
+                        {
+                            if ((availBoardMask & (1 << boardIdx)) != 0)
+                            {
+                                bestBoardPos = boardIdx;
+                                break;
+                            }
+                        }
+                    }
                 }
 
 #if DEBUG
@@ -345,7 +430,42 @@ namespace FFTriadBuddy
             //   - result of processing this level is AVG, use total counters to create chance data
 
             bool isOwnerTurn = (searchLevel % 2) == 0;
-            return isOwnerTurn ? bestActionResult : new SolverResult(numWinsTotal, numDrawsTotal, numGamesTotal);
+            if (isOwnerTurn)
+            {
+                return bestActionResult;
+            }
+            else
+            {
+                // 對手的回合，返回平均結果
+                var avgResult = new SolverResult(numWinsTotal, numDrawsTotal, numGamesTotal);
+                
+                // 根據根層級的玩家來調整 expectedResult
+                // SolverResult 構造函數總是基於藍方的角度，所以需要手動調整
+                bool isRootLevelRedPlayer = (rootLevelPlayerState == ETriadGameState.InProgressRed);
+                if (isRootLevelRedPlayer)
+                {
+                    // 根層級是紅方，調整 expectedResult
+                    // 注意：avgResult.winChance 是紅方的勝率（因為 numWinsTotal 是紅方的獲勝次數）
+                    // 如果紅方勝率低於 50%，且平局率也低於勝率，應該是 BlueWins（藍方獲勝）
+                    // 如果平局率最高，應該是 BlueDraw
+                    // 如果紅方勝率高於 50%，應該是 BlueLost（紅方獲勝）
+                    if (avgResult.winChance < 0.5f && avgResult.drawChance < avgResult.winChance)
+                    {
+                        avgResult.expectedResult = ETriadGameState.BlueWins; // 紅方輸 = 藍方贏
+                    }
+                    else if (avgResult.drawChance > avgResult.winChance)
+                    {
+                        avgResult.expectedResult = ETriadGameState.BlueDraw; // 平局
+                    }
+                    else
+                    {
+                        avgResult.expectedResult = ETriadGameState.BlueLost; // 紅方贏 = 藍方輸
+                    }
+                }
+                // 如果根層級是藍方，SolverResult 構造函數已經正確設置了 expectedResult
+                
+                return avgResult;
+            }
         }
     }
 
@@ -383,6 +503,9 @@ namespace FFTriadBuddy
                 bestCardIdx = -1;
                 bestBoardPos = -1;
                 bestActionResult = FindWinningProbability(solver, gameState);
+                
+                // 已移除詳細的 MCTS at searchLevel=1 日誌以減少 log 文件大小
+                
 #if DEBUG
                 if ((debugFlags & DebugFlags.ShowMoveDetailsRng) != DebugFlags.None)
                 {
@@ -412,7 +535,15 @@ namespace FFTriadBuddy
         {
             int numWinningWorkers = 0;
             int numDrawingWorkers = 0;
+            int numLosingWorkers = 0;
 
+            // 已移除詳細的 FindWinningProbability 開始日誌以減少 log 文件大小
+            // 只在結果中記錄關鍵信息
+
+            // 判斷根層級的玩家是誰（用於計算正確的勝率）
+            bool isRootLevelRedPlayer = (rootLevelPlayerState == ETriadGameState.InProgressRed);
+
+            int numUnfinishedSimulations = 0;
             _ = Parallel.For(0, numWorkers, workerIdx =>
             //for (int workerIdx = 0; workerIdx < solverWorkers; workerIdx++)
             {
@@ -429,10 +560,147 @@ namespace FFTriadBuddy
                 {
                     _ = Interlocked.Add(ref numDrawingWorkers, 1);
                 }
+                else if (gameStateCopy.state == ETriadGameState.BlueLost)
+                {
+                    _ = Interlocked.Add(ref numLosingWorkers, 1);
+                }
+                else
+                {
+                    // 模擬沒有正常結束（可能是因為沒有可用的移動或其他問題）
+                    // 但是，如果所有卡牌都已放置，應該強制計算結果
+                    if (gameStateCopy.numCardsPlaced >= gameStateCopy.board.Length)
+                    {
+                        // 所有卡牌都已放置，但狀態可能還沒有更新，手動計算結果
+                        int numBlue = 0;
+                        foreach (TriadCardInstance card in gameStateCopy.board)
+                        {
+                            if (card != null && card.owner == ETriadCardOwner.Blue)
+                            {
+                                numBlue++;
+                            }
+                        }
+                        int numBlueToWin = (gameStateCopy.board.Length / 2) + 1;
+                        gameStateCopy.state = (numBlue > numBlueToWin) ? ETriadGameState.BlueWins :
+                            (numBlue == numBlueToWin) ? ETriadGameState.BlueDraw :
+                            ETriadGameState.BlueLost;
+                        
+                        // 重新分類結果
+                        if (gameStateCopy.state == ETriadGameState.BlueWins)
+                        {
+                            _ = Interlocked.Add(ref numWinningWorkers, 1);
+                        }
+                        else if (gameStateCopy.state == ETriadGameState.BlueDraw)
+                        {
+                            _ = Interlocked.Add(ref numDrawingWorkers, 1);
+                        }
+                        else if (gameStateCopy.state == ETriadGameState.BlueLost)
+                        {
+                            _ = Interlocked.Add(ref numLosingWorkers, 1);
+                        }
+                    }
+                    else
+                    {
+                        // 模擬沒有正常結束（可能是因為沒有可用的移動或其他問題）
+                        // 即使沒有放置所有卡牌，也應該根據當前狀態計算結果，而不是忽略這個模擬
+                        // 這樣可以確保所有模擬都被計入，提供更準確的結果
+                        int numBlue = 0;
+                        foreach (TriadCardInstance card in gameStateCopy.board)
+                        {
+                            if (card != null && card.owner == ETriadCardOwner.Blue)
+                            {
+                                numBlue++;
+                            }
+                        }
+                        int numBlueToWin = (gameStateCopy.board.Length / 2) + 1;
+                        ETriadGameState estimatedState;
+                        if (numBlue > numBlueToWin)
+                        {
+                            estimatedState = ETriadGameState.BlueWins;
+                        }
+                        else if (numBlue == numBlueToWin)
+                        {
+                            estimatedState = ETriadGameState.BlueDraw;
+                        }
+                        else
+                        {
+                            estimatedState = ETriadGameState.BlueLost;
+                        }
+                        
+                        // 使用估算的狀態來分類結果
+                        if (estimatedState == ETriadGameState.BlueWins)
+                        {
+                            _ = Interlocked.Add(ref numWinningWorkers, 1);
+                        }
+                        else if (estimatedState == ETriadGameState.BlueDraw)
+                        {
+                            _ = Interlocked.Add(ref numDrawingWorkers, 1);
+                        }
+                        else if (estimatedState == ETriadGameState.BlueLost)
+                        {
+                            _ = Interlocked.Add(ref numLosingWorkers, 1);
+                        }
+                        
+                        // 記錄未完成的模擬（只在第一個時記錄，避免日誌過多）
+                        _ = Interlocked.Add(ref numUnfinishedSimulations, 1);
+                        if (Interlocked.CompareExchange(ref numUnfinishedSimulations, 1, 1) == 1)
+                        {
+                            Logger.WriteLine($"  WARNING: Simulation did not finish! Final state: {gameStateCopy.state}, numCardsPlaced: {gameStateCopy.numCardsPlaced}, estimated: {estimatedState}");
+                        }
+                    }
+                }
             });
 
+            // 根據根層級的玩家來計算正確的勝率
+            // 如果根層級是紅方，則紅方獲勝 = BlueLost，藍方獲勝 = BlueWins
+            // 如果根層級是藍方，則藍方獲勝 = BlueWins，紅方獲勝 = BlueLost
+            float numWinsForRootPlayer;
+            if (isRootLevelRedPlayer)
+            {
+                // 根層級是紅方，計算紅方獲勝的概率（即 BlueLost）
+                numWinsForRootPlayer = numLosingWorkers;
+            }
+            else
+            {
+                // 根層級是藍方，計算藍方獲勝的概率（即 BlueWins）
+                numWinsForRootPlayer = numWinningWorkers;
+            }
+
             // return normalized score so it can be compared 
-            return new SolverResult(1.0f * numWinningWorkers / numWorkers, 1.0f * numDrawingWorkers / numWorkers, 1);
+            // 注意：SolverResult 構造函數期望原始計數值，而不是標準化的值
+            var result = new SolverResult(numWinsForRootPlayer, numDrawingWorkers, numWorkers);
+            
+            // 根據根層級的玩家來調整 expectedResult
+            // SolverResult 構造函數總是基於藍方的角度，所以需要手動調整
+            if (isRootLevelRedPlayer)
+            {
+                // 根層級是紅方，調整 expectedResult
+                // 注意：result.winChance 是紅方的勝率（因為 numWinsForRootPlayer 是紅方的獲勝次數）
+                // 如果紅方勝率低於 50%，且平局率也低於勝率，應該是 BlueWins（藍方獲勝）
+                // 如果平局率最高，應該是 BlueDraw
+                // 如果紅方勝率高於 50%，應該是 BlueLost（紅方獲勝）
+                if (result.winChance < 0.5f && result.drawChance < result.winChance)
+                {
+                    result.expectedResult = ETriadGameState.BlueWins; // 紅方輸 = 藍方贏
+                }
+                else if (result.drawChance > result.winChance)
+                {
+                    result.expectedResult = ETriadGameState.BlueDraw; // 平局
+                }
+                else
+                {
+                    result.expectedResult = ETriadGameState.BlueLost; // 紅方贏 = 藍方輸
+                }
+            }
+            // 如果根層級是藍方，SolverResult 構造函數已經正確設置了 expectedResult
+            
+            // 調試：只在有問題時記錄 MCTS 結果（減少 log 文件大小）
+            // 如果有很多未完成的模擬，記錄警告和結果
+            if (numUnfinishedSimulations > numWorkers / 10) // 如果超過 10% 的模擬未完成
+            {
+                Logger.WriteLine($"  WARNING: {numUnfinishedSimulations}/{numWorkers} simulations did not finish! rootPlayer={rootLevelPlayerState}, result={result}");
+            }
+            
+            return result;
         }
     }
 

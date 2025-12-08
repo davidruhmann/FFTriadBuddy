@@ -390,19 +390,46 @@ namespace FFTriadBuddy
                 numUnknownPlaced++;
                 if (numUnknownPlaced >= maxUnknownToPlace)
                 {
-                    availableCardMask &= ((1 << deck.knownCards.Count) - 1);
+                    // 如果 knownCards 為空，只清空 unknownCardPool 的位，但保留已知卡牌的位（如果有的話）
+                    if (deck.knownCards.Count > 0)
+                    {
+                        availableCardMask &= ((1 << deck.knownCards.Count) - 1);
+                    }
+                    else
+                    {
+                        // 如果 knownCards 為空，清空所有 unknownCardPool 的位
+                        // 但這不應該發生，因為如果 knownCards 為空，應該還有 unknownCardPool
+                        // 為了安全起見，只清空 unknownCardPool 的位（從 knownCards.Count 開始）
+                        int firstUnknownPoolIdx = deck.knownCards.Count;
+                        int unknownPoolMask = ((1 << deck.unknownCardPool.Count) - 1) << firstUnknownPoolIdx;
+                        availableCardMask &= ~unknownPoolMask;
+                    }
                 }
             }
         }
 
         public override int GetFirstAvailableCardFast()
         {
+            // 先檢查 knownCards
             for (int Idx = 0; Idx < deck.knownCards.Count; Idx++)
             {
                 bool bIsAvailable = (availableCardMask & (1 << Idx)) != 0;
                 if (bIsAvailable)
                 {
                     return Idx;
+                }
+            }
+            
+            // 如果 knownCards 沒有可用的，檢查 unknownCardPool
+            int firstUnknownPoolIdx = deck.knownCards.Count;
+            int maxUnknownPoolBits = Math.Min(deck.unknownCardPool.Count, 31 - firstUnknownPoolIdx);
+            for (int Idx = 0; Idx < maxUnknownPoolBits; Idx++)
+            {
+                int cardIdx = firstUnknownPoolIdx + Idx;
+                bool bIsAvailable = (availableCardMask & (1 << cardIdx)) != 0;
+                if (bIsAvailable)
+                {
+                    return cardIdx;
                 }
             }
 
@@ -507,8 +534,13 @@ namespace FFTriadBuddy
             return -1;
         }
 
-        public void UpdateAvailableCards(TriadCard[] screenCards)
+        public void UpdateAvailableCards(TriadCard[] screenCards, TriadCardInstance[] boardCards = null)
         {
+            int previousAvailableCardMask = availableCardMask; // Store previous mask for comparison
+            // Save previous cards before copying new ones
+            TriadCard[] previousCards = new TriadCard[cards.Length];
+            Array.Copy(cards, previousCards, cards.Length);
+            
             availableCardMask = 0;
             numPlaced = 0;
             numUnknownPlaced = 0;
@@ -527,7 +559,41 @@ namespace FFTriadBuddy
                 }
                 else
                 {
-                    numPlaced++;
+                    // If card is null, check if it's actually placed on the board
+                    bool isCardOnBoard = false;
+                    if (boardCards != null && previousCards[Idx] != null)
+                    {
+                        // Check if this card is on the board (owned by blue player)
+                        for (int boardIdx = 0; boardIdx < boardCards.Length; boardIdx++)
+                        {
+                            if (boardCards[boardIdx] != null && 
+                                boardCards[boardIdx].owner == ETriadCardOwner.Blue && 
+                                boardCards[boardIdx].card == previousCards[Idx])
+                            {
+                                isCardOnBoard = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (!isCardOnBoard)
+                    {
+                        // If not on board, and it's null in screenCards, it means it's either hidden or truly gone.
+                        // For blue player, if it was previously available, keep it available unless explicitly placed.
+                        // This prevents availableCardMask from incorrectly becoming 0 when cards are just hidden.
+                        if ((previousAvailableCardMask & (1 << Idx)) != 0)
+                        {
+                            availableCardMask |= (1 << Idx); // Keep it available if it was before
+                        }
+                        else
+                        {
+                            numPlaced++; // Only count as placed if it wasn't available before
+                        }
+                    }
+                    else
+                    {
+                        numPlaced++; // Card is on board, so it's placed
+                    }
                 }
             }
         }
