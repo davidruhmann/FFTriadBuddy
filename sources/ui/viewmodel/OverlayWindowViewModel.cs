@@ -92,6 +92,8 @@ namespace FFTriadBuddy.UI
         public ScreenCactpotVM MarkerCactpotLine { get => markerCactpotLine; set => PropertySetAndNotify(value, ref markerCactpotLine); }
 
         private int lastNumCardsPlaced = -1; // 跟踪上次的牌桌卡牌数量，用于检测牌桌变化
+        private int lastSuggestedBoardPos = -1; // 跟踪上次建議的牌桌位置索引
+        private int lastSuggestedCardIdx = -1; // 跟踪上次建議的卡牌索引
 
         public DeckViewModel BlueDeck { get; } = new DeckViewModel() { IsShowingDetails = false };
         public DeckViewModel RedDeck { get; } = new DeckViewModel() { IsShowingDetails = false };
@@ -314,6 +316,36 @@ namespace FFTriadBuddy.UI
                     return;
                 }
                 
+                // 即使 updateFlags == None，也應該更新 availableCardMask（特別是當牌桌狀態改變時）
+                // 這確保 availableCardMask 始終反映當前狀態，即使沒有其他變化
+                if (updateFlags == TriadGameScreenMemory.EUpdateFlags.None && ScreenAnalyzer.scannerTriad.cachedGameState != null)
+                {
+                    // 檢查牌桌是否有變化（即使 OnNewScan 返回 skip）
+                    bool boardChanged = false;
+                    if (ScreenMemory.gameState != null && ScreenMemory.gameState.board != null && ScreenAnalyzer.scannerTriad.cachedGameState.board != null)
+                    {
+                        for (int idx = 0; idx < ScreenMemory.gameState.board.Length && idx < ScreenAnalyzer.scannerTriad.cachedGameState.board.Length; idx++)
+                        {
+                            bool wasNull = ScreenMemory.gameState.board[idx] == null;
+                            bool isNull = ScreenAnalyzer.scannerTriad.cachedGameState.board[idx] == null;
+                            if (wasNull != isNull)
+                            {
+                                boardChanged = true;
+                                break;
+                            }
+                        }
+                    }
+                    
+                    // 如果牌桌改變了，強制更新 availableCardMask
+                    if (boardChanged && !isPlayerRed && ScreenMemory.deckBlue != null)
+                    {
+                        ScreenMemory.deckBlue.UpdateAvailableCards(
+                            ScreenAnalyzer.scannerTriad.cachedGameState.blueDeck,
+                            ScreenMemory.gameState != null ? ScreenMemory.gameState.board : null,
+                            ETriadCardOwner.Blue);
+                    }
+                }
+                
                 // 確保牌組已正確初始化（特別是在第一次調用時，OnNewScan 可能還沒有被調用）
                 // 這解決了在 Game.Reset 之後，FindNextMove 被調用但 deckRed.availableCardMask=0 的問題
                 // 傳遞 numCardsPlaced 以便動態調整 unknownCardPool 的位數
@@ -352,6 +384,12 @@ namespace FFTriadBuddy.UI
                 
                 if (updateFlags != TriadGameScreenMemory.EUpdateFlags.None)
                 {
+                    // 清除舊的建議，準備設置新的建議
+                    MarkerBoard = null;
+                    MarkerDeck = null;
+                    lastSuggestedBoardPos = -1;
+                    lastSuggestedCardIdx = -1;
+                    
                     // 更新 lastNumCardsPlaced
                     int currentNumCardsPlaced = 0;
                     for (int idx = 0; idx < ScreenMemory.gameState.board.Length; idx++)
@@ -379,12 +417,13 @@ namespace FFTriadBuddy.UI
                     // 恢復原始狀態（OnNewScan 總是將 state 設置為 InProgressBlue）
                     ScreenMemory.gameState.state = originalState;
 
-                    // 調試：檢查求解器返回的值
-                    Logger.WriteLine("  Solver result: cardIdx={0}, boardPos={1}, winChance={2:P2}, drawChance={3:P2}, expectedResult={4}",
-                        solverCardIdx, solverBoardPos, bestChance.winChance, bestChance.drawChance, bestChance.expectedResult);
+                    // 調試：檢查求解器返回的值和 availableCardMask
+                    var playerDeck = isPlayerRed ? ScreenMemory.deckRed : ScreenMemory.deckBlue;
+                    int currentAvailableCardMask = playerDeck != null ? playerDeck.availableCardMask : 0;
+                    Logger.WriteLine("  Solver result: cardIdx={0}, boardPos={1}, winChance={2:P2}, drawChance={3:P2}, expectedResult={4}, availableCardMask=0x{5:X8}",
+                        solverCardIdx, solverBoardPos, bestChance.winChance, bestChance.drawChance, bestChance.expectedResult, currentAvailableCardMask);
 
                     // 根據選擇的玩家使用對應的牌組
-                    var playerDeck = isPlayerRed ? ScreenMemory.deckRed : ScreenMemory.deckBlue;
                     var solverTriadCard = playerDeck.GetCard(solverCardIdx);
                     
                     // 處理強制卡牌（僅對藍方有效，因為掃描器只掃描藍方的強制卡牌）
@@ -433,21 +472,218 @@ namespace FFTriadBuddy.UI
                         }
                     }
 
-                    Logger.WriteLine("  suggested move: boardPos=[{0}], cardIdx=[{1}], {2} {3} (expected: {4}, win: {5:P2}), boardAvailable={6}, cardAvailable={7}",
+                    Logger.WriteLine("  suggested move: boardPos=[{0}], cardIdx=[{1}], {2} {3} (expected: {4}, win: {5:P2}), boardAvailable={6}, cardAvailable={7}, availableCardMask=0x{8:X8}",
                         boardCardIdx, playerCardIdx, playerOwner,
                         solverTriadCard != null ? solverTriadCard.Name.GetCodeName() : "??",
-                        bestChance.expectedResult, bestChance.winChance, isBoardPosAvailable, isCardAvailable);
+                        bestChance.expectedResult, bestChance.winChance, isBoardPosAvailable, isCardAvailable, currentAvailableCardMask);
 
-                    if (playerCardIdx >= 0 && boardCardIdx >= 0 && isBoardPosAvailable && isCardAvailable)
+                    // 如果建議的卡牌不可用，記錄詳細信息並跳過設置建議
+                    if (!isCardAvailable)
+                    {
+                        // 檢查這張卡牌是否在牌桌上
+                        bool isCardOnBoard = false;
+                        if (ScreenMemory.gameState.board != null)
+                        {
+                            var suggestedCard = playerDeck.GetCard(playerCardIdx);
+                            if (suggestedCard != null)
+                            {
+                                for (int boardIdx = 0; boardIdx < ScreenMemory.gameState.board.Length; boardIdx++)
+                                {
+                                    if (ScreenMemory.gameState.board[boardIdx] != null &&
+                                        ScreenMemory.gameState.board[boardIdx].card == suggestedCard &&
+                                        ScreenMemory.gameState.board[boardIdx].owner == playerOwner)
+                                    {
+                                        isCardOnBoard = true;
+                                        Logger.WriteLine("  ERROR: Solver suggested card [{0}] ({1}) which is already on board at position [{2}]! availableCardMask=0x{3:X8}, cardMask=0x{4:X8}. Skipping suggestion.",
+                                            playerCardIdx, suggestedCard.Name.GetCodeName(), boardIdx, currentAvailableCardMask, (1 << playerCardIdx));
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        
+                        if (!isCardOnBoard)
+                        {
+                            Logger.WriteLine("  ERROR: Solver suggested card [{0}] which is NOT available (not in availableCardMask)! availableCardMask=0x{1:X8}, cardMask=0x{2:X8}. Skipping suggestion.",
+                                playerCardIdx, currentAvailableCardMask, (1 << playerCardIdx));
+                        }
+                        
+                        MarkerBoard = null;
+                        MarkerDeck = null;
+                        lastSuggestedBoardPos = -1;
+                        lastSuggestedCardIdx = -1;
+                        
+                        // 當建議的卡牌不可用時，強制重新計算新的建議
+                        // 這確保即使 solver 返回了不可用的卡牌，我們也會嘗試找到新的建議
+                        ETriadGameState recalcOriginalState = ScreenMemory.gameState.state;
+                        ETriadCardOwner recalcPlayerOwner = isPlayerRed ? ETriadCardOwner.Red : ETriadCardOwner.Blue;
+                        ETriadGameState recalcTargetState = isPlayerRed ? ETriadGameState.InProgressRed : ETriadGameState.InProgressBlue;
+                        
+                        ScreenMemory.gameState.state = recalcTargetState;
+                        ScreenMemory.gameSolver.FindNextMove(ScreenMemory.gameState, out int newSolverCardIdx2, out int newSolverBoardPos2, out var newBestChance2);
+                        ScreenMemory.gameState.state = recalcOriginalState;
+                        
+                        // 使用新的建議
+                        var newPlayerDeck2 = isPlayerRed ? ScreenMemory.deckRed : ScreenMemory.deckBlue;
+                        var newSolverTriadCard2 = newPlayerDeck2.GetCard(newSolverCardIdx2);
+                        
+                        int newPlayerCardIdx2 = newSolverCardIdx2;
+                        int newBoardCardIdx2 = newSolverBoardPos2;
+                        
+                        bool newIsBoardPosAvailable2 = (newBoardCardIdx2 >= 0 && newBoardCardIdx2 < ScreenMemory.gameState.board.Length && 
+                            ScreenMemory.gameState.board[newBoardCardIdx2] == null);
+                        
+                        bool newIsCardAvailable2 = false;
+                        if (isPlayerRed)
+                        {
+                            var redDeck = ScreenMemory.deckRed;
+                            if (redDeck != null && newPlayerCardIdx2 >= 0 && newPlayerCardIdx2 < TriadDeckInstance.maxAvailableCards)
+                            {
+                                newIsCardAvailable2 = (redDeck.availableCardMask & (1 << newPlayerCardIdx2)) != 0;
+                            }
+                        }
+                        else
+                        {
+                            var blueDeck = ScreenMemory.deckBlue;
+                            if (blueDeck != null && newPlayerCardIdx2 >= 0 && newPlayerCardIdx2 < TriadDeckInstance.maxAvailableCards)
+                            {
+                                newIsCardAvailable2 = (blueDeck.availableCardMask & (1 << newPlayerCardIdx2)) != 0;
+                            }
+                        }
+                        
+                        // 檢查新建議的卡牌是否在牌桌上
+                        bool newIsCardOnBoard2 = false;
+                        if (ScreenMemory.gameState.board != null && newPlayerCardIdx2 >= 0)
+                        {
+                            var newSuggestedCard2 = newPlayerDeck2.GetCard(newPlayerCardIdx2);
+                            if (newSuggestedCard2 != null)
+                            {
+                                for (int boardIdx = 0; boardIdx < ScreenMemory.gameState.board.Length; boardIdx++)
+                                {
+                                    if (ScreenMemory.gameState.board[boardIdx] != null &&
+                                        ScreenMemory.gameState.board[boardIdx].card == newSuggestedCard2 &&
+                                        ScreenMemory.gameState.board[boardIdx].owner == recalcPlayerOwner)
+                                    {
+                                        newIsCardOnBoard2 = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        
+                        if (newIsCardOnBoard2)
+                        {
+                            newIsCardAvailable2 = false; // 卡牌在牌桌上，標記為不可用
+                        }
+                        
+                        if (newPlayerCardIdx2 >= 0 && newBoardCardIdx2 >= 0 && newIsBoardPosAvailable2 && newIsCardAvailable2 && !newIsCardOnBoard2)
+                        {
+                            try
+                            {
+                                // 設置新的建議標記（與上面的邏輯相同）
+                                ScreenCardVM newMarkerDeck2 = null;
+                                if (newPlayerCardIdx2 < 5)
+                                {
+                                    Rectangle rectDeckPos2 = isPlayerRed 
+                                        ? ScreenAnalyzer.scannerTriad.GetRedCardBox(newPlayerCardIdx2)
+                                        : ScreenAnalyzer.scannerTriad.GetBlueCardBox(newPlayerCardIdx2);
+                                    newMarkerDeck2 = new ScreenCardVM() { DrawMode = ScreenCoordVM.Mode.Default, Duration = settingsDB.markerDurationCard };
+                                    AssignGameBoundsToMarker(newMarkerDeck2, rectDeckPos2);
+                                }
+                                else
+                                {
+                                    try
+                                    {
+                                        Rectangle rectDeckPos2 = isPlayerRed 
+                                            ? ScreenAnalyzer.scannerTriad.GetRedCardBox(0)
+                                            : ScreenAnalyzer.scannerTriad.GetBlueCardBox(0);
+                                        newMarkerDeck2 = new ScreenCardVM() { DrawMode = ScreenCoordVM.Mode.Default, Duration = settingsDB.markerDurationCard };
+                                        AssignGameBoundsToMarker(newMarkerDeck2, rectDeckPos2);
+                                        Logger.WriteLine("  NOTE: Card from unknownCardPool (cardIdx={0}), using generic card position for marker", newPlayerCardIdx2);
+                                    }
+                                    catch (Exception ex)
+                                    {
+                                        Logger.WriteLine("  WARNING: Cannot show card marker for unknownCardPool card (cardIdx={0}): {1}", newPlayerCardIdx2, ex.Message);
+                                    }
+                                }
+
+                                Rectangle rectBoardPos2 = ScreenAnalyzer.scannerTriad.GetBoardCardBox(newBoardCardIdx2);
+                                var newMarkerBoard2 = new ScreenCardVM() { DrawMode = ScreenCoordVM.Mode.Default, Duration = settingsDB.markerDurationCard };
+                                AssignGameBoundsToMarker(newMarkerBoard2, rectBoardPos2);
+
+                                if (isPlayerRed)
+                                {
+                                    newMarkerBoard2.Result = ScreenCardVM.SolverResult.Lose;
+                                    if (newMarkerDeck2 != null)
+                                    {
+                                        newMarkerDeck2.Result = ScreenCardVM.SolverResult.Lose;
+                                    }
+                                }
+                                else
+                                {
+                                    newMarkerBoard2.Result = ScreenCardVM.SolverResult.Draw;
+                                    if (newMarkerDeck2 != null)
+                                    {
+                                        newMarkerDeck2.Result = ScreenCardVM.SolverResult.Draw;
+                                    }
+                                }
+
+                                MarkerBoard = newMarkerBoard2;
+                                MarkerDeck = newMarkerDeck2;
+                                
+                                lastSuggestedBoardPos = newBoardCardIdx2;
+                                lastSuggestedCardIdx = newPlayerCardIdx2;
+                                
+                                Logger.WriteLine("  Recalculated suggestion after skipping invalid card: boardPos=[{0}], cardIdx=[{1}], {2} {3} (expected: {4}, win: {5:P2})",
+                                    newBoardCardIdx2, newPlayerCardIdx2, recalcPlayerOwner,
+                                    newSolverTriadCard2 != null ? newSolverTriadCard2.Name.GetCodeName() : "??",
+                                    newBestChance2.expectedResult, newBestChance2.winChance);
+                            }
+                            catch (Exception ex)
+                            {
+                                Logger.WriteLine("  ERROR: Exception while setting recalculated suggestion after skipping invalid card: {0}", ex.Message);
+                            }
+                        }
+                        else
+                        {
+                            Logger.WriteLine("  WARNING: Recalculated suggestion after skipping invalid card is still not available: boardPos=[{0}], cardIdx=[{1}], boardAvailable={2}, cardAvailable={3}, isCardOnBoard={4}",
+                                newBoardCardIdx2, newPlayerCardIdx2, newIsBoardPosAvailable2, newIsCardAvailable2, newIsCardOnBoard2);
+                        }
+                    }
+                    else if (playerCardIdx >= 0 && boardCardIdx >= 0 && isBoardPosAvailable && isCardAvailable)
                     {
                         try
                         {
-                            // 根據選擇的玩家使用對應的卡牌位置
-                            Rectangle rectDeckPos = isPlayerRed 
-                                ? ScreenAnalyzer.scannerTriad.GetRedCardBox(playerCardIdx)
-                                : ScreenAnalyzer.scannerTriad.GetBlueCardBox(playerCardIdx);
-                            var newMarkerDeck = new ScreenCardVM() { DrawMode = ScreenCoordVM.Mode.Default, Duration = settingsDB.markerDurationCard };
-                            AssignGameBoundsToMarker(newMarkerDeck, rectDeckPos);
+                            // 檢查 cardIdx 是否在可見卡牌範圍內（0-4）
+                            // 如果 cardIdx >= 5，說明是 unknownCardPool 中的卡牌，使用第一個可見卡牌位置作為通用標記
+                            ScreenCardVM newMarkerDeck = null;
+                            if (playerCardIdx < 5)
+                            {
+                                // 可見卡牌，使用確切位置
+                                Rectangle rectDeckPos = isPlayerRed 
+                                    ? ScreenAnalyzer.scannerTriad.GetRedCardBox(playerCardIdx)
+                                    : ScreenAnalyzer.scannerTriad.GetBlueCardBox(playerCardIdx);
+                                newMarkerDeck = new ScreenCardVM() { DrawMode = ScreenCoordVM.Mode.Default, Duration = settingsDB.markerDurationCard };
+                                AssignGameBoundsToMarker(newMarkerDeck, rectDeckPos);
+                            }
+                            else
+                            {
+                                // unknownCardPool 中的卡牌，使用第一個可見卡牌位置作為通用標記
+                                // 這樣用戶至少可以看到有一個建議，即使位置不準確
+                                try
+                                {
+                                    Rectangle rectDeckPos = isPlayerRed 
+                                        ? ScreenAnalyzer.scannerTriad.GetRedCardBox(0)
+                                        : ScreenAnalyzer.scannerTriad.GetBlueCardBox(0);
+                                    newMarkerDeck = new ScreenCardVM() { DrawMode = ScreenCoordVM.Mode.Default, Duration = settingsDB.markerDurationCard };
+                                    AssignGameBoundsToMarker(newMarkerDeck, rectDeckPos);
+                                    Logger.WriteLine("  NOTE: Card from unknownCardPool (cardIdx={0}), using generic card position for marker", playerCardIdx);
+                                }
+                                catch (Exception ex)
+                                {
+                                    Logger.WriteLine("  WARNING: Cannot show card marker for unknownCardPool card (cardIdx={0}): {1}", playerCardIdx, ex.Message);
+                                }
+                            }
 
                             Rectangle rectBoardPos = ScreenAnalyzer.scannerTriad.GetBoardCardBox(boardCardIdx);
                             var newMarkerBoard = new ScreenCardVM() { DrawMode = ScreenCoordVM.Mode.Default, Duration = settingsDB.markerDurationCard };
@@ -460,23 +696,35 @@ namespace FFTriadBuddy.UI
                             {
                                 // 紅方玩家：使用紅色標記
                                 newMarkerBoard.Result = ScreenCardVM.SolverResult.Lose; // 紅色
-                                newMarkerDeck.Result = ScreenCardVM.SolverResult.Lose; // 紅色
+                                if (newMarkerDeck != null)
+                                {
+                                    newMarkerDeck.Result = ScreenCardVM.SolverResult.Lose; // 紅色
+                                }
                             }
                             else
                             {
                                 // 藍方玩家：使用黃色標記
                                 newMarkerBoard.Result = ScreenCardVM.SolverResult.Draw; // 黃色
-                                newMarkerDeck.Result = ScreenCardVM.SolverResult.Draw; // 黃色
+                                if (newMarkerDeck != null)
+                                {
+                                    newMarkerDeck.Result = ScreenCardVM.SolverResult.Draw; // 黃色
+                                }
                             }
 
                             MarkerBoard = newMarkerBoard;
-                            MarkerDeck = newMarkerDeck;
+                            MarkerDeck = newMarkerDeck; // 如果為 null，則不顯示卡牌標記
+                            
+                            // 保存建議的位置和卡牌索引，以便後續驗證
+                            lastSuggestedBoardPos = boardCardIdx;
+                            lastSuggestedCardIdx = playerCardIdx;
                         }
                         catch (Exception) { }
                     }
                     else
                     {
                         // 建議的位置或卡牌已經不可用，清除建議並重新計算
+                        lastSuggestedBoardPos = -1;
+                        lastSuggestedCardIdx = -1;
                         if (!isBoardPosAvailable)
                         {
                             Logger.WriteLine("  WARNING: Suggested board position [{0}] is already occupied, clearing suggestion and recalculating", boardCardIdx);
@@ -487,6 +735,8 @@ namespace FFTriadBuddy.UI
                         }
                         MarkerBoard = null;
                         MarkerDeck = null;
+                        lastSuggestedBoardPos = -1;
+                        lastSuggestedCardIdx = -1;
                         
                         // 強制重新計算（即使 updateFlags == None）
                         // 這確保當建議不可用時，我們會嘗試找到新的建議
@@ -532,11 +782,35 @@ namespace FFTriadBuddy.UI
                         {
                             try
                             {
-                                Rectangle rectDeckPos = isPlayerRed 
-                                    ? ScreenAnalyzer.scannerTriad.GetRedCardBox(newPlayerCardIdx)
-                                    : ScreenAnalyzer.scannerTriad.GetBlueCardBox(newPlayerCardIdx);
-                                var newMarkerDeck = new ScreenCardVM() { DrawMode = ScreenCoordVM.Mode.Default, Duration = settingsDB.markerDurationCard };
-                                AssignGameBoundsToMarker(newMarkerDeck, rectDeckPos);
+                                // 檢查 cardIdx 是否在可見卡牌範圍內（0-4）
+                                // 如果 cardIdx >= 5，說明是 unknownCardPool 中的卡牌，使用第一個可見卡牌位置作為通用標記
+                                ScreenCardVM newMarkerDeck = null;
+                                if (newPlayerCardIdx < 5)
+                                {
+                                    // 可見卡牌，使用確切位置
+                                    Rectangle rectDeckPos = isPlayerRed 
+                                        ? ScreenAnalyzer.scannerTriad.GetRedCardBox(newPlayerCardIdx)
+                                        : ScreenAnalyzer.scannerTriad.GetBlueCardBox(newPlayerCardIdx);
+                                    newMarkerDeck = new ScreenCardVM() { DrawMode = ScreenCoordVM.Mode.Default, Duration = settingsDB.markerDurationCard };
+                                    AssignGameBoundsToMarker(newMarkerDeck, rectDeckPos);
+                                }
+                                else
+                                {
+                                    // unknownCardPool 中的卡牌，使用第一個可見卡牌位置作為通用標記
+                                    try
+                                    {
+                                        Rectangle rectDeckPos = isPlayerRed 
+                                            ? ScreenAnalyzer.scannerTriad.GetRedCardBox(0)
+                                            : ScreenAnalyzer.scannerTriad.GetBlueCardBox(0);
+                                        newMarkerDeck = new ScreenCardVM() { DrawMode = ScreenCoordVM.Mode.Default, Duration = settingsDB.markerDurationCard };
+                                        AssignGameBoundsToMarker(newMarkerDeck, rectDeckPos);
+                                        Logger.WriteLine("  NOTE: Card from unknownCardPool (cardIdx={0}), using generic card position for marker", newPlayerCardIdx);
+                                    }
+                                    catch (Exception ex)
+                                    {
+                                        Logger.WriteLine("  WARNING: Cannot show card marker for unknownCardPool card (cardIdx={0}): {1}", newPlayerCardIdx, ex.Message);
+                                    }
+                                }
 
                                 Rectangle rectBoardPos = ScreenAnalyzer.scannerTriad.GetBoardCardBox(newBoardCardIdx);
                                 var newMarkerBoard = new ScreenCardVM() { DrawMode = ScreenCoordVM.Mode.Default, Duration = settingsDB.markerDurationCard };
@@ -545,16 +819,26 @@ namespace FFTriadBuddy.UI
                                 if (isPlayerRed)
                                 {
                                     newMarkerBoard.Result = ScreenCardVM.SolverResult.Lose;
-                                    newMarkerDeck.Result = ScreenCardVM.SolverResult.Lose;
+                                    if (newMarkerDeck != null)
+                                    {
+                                        newMarkerDeck.Result = ScreenCardVM.SolverResult.Lose;
+                                    }
                                 }
                                 else
                                 {
                                     newMarkerBoard.Result = ScreenCardVM.SolverResult.Draw;
-                                    newMarkerDeck.Result = ScreenCardVM.SolverResult.Draw;
+                                    if (newMarkerDeck != null)
+                                    {
+                                        newMarkerDeck.Result = ScreenCardVM.SolverResult.Draw;
+                                    }
                                 }
 
                                 MarkerBoard = newMarkerBoard;
-                                MarkerDeck = newMarkerDeck;
+                                MarkerDeck = newMarkerDeck; // 如果為 null，則不顯示卡牌標記
+                                
+                                // 保存新的建議位置和卡牌索引
+                                lastSuggestedBoardPos = newBoardCardIdx;
+                                lastSuggestedCardIdx = newPlayerCardIdx;
                                 
                                 Logger.WriteLine("  Recalculated suggestion: boardPos=[{0}], cardIdx=[{1}], {2} {3} (expected: {4}, win: {5:P2})",
                                     newBoardCardIdx, newPlayerCardIdx, recalcPlayerOwner,
@@ -569,6 +853,8 @@ namespace FFTriadBuddy.UI
                             Logger.WriteLine("  WARNING: Recalculated suggestion is still not available: boardPos=[{0}], cardIdx=[{1}], boardAvailable={2}, cardAvailable={3}, availableCardMask=0x{4:X8}",
                                 newBoardCardIdx, newPlayerCardIdx, newIsBoardPosAvailable, newIsCardAvailable,
                                 isPlayerRed ? (ScreenMemory.deckRed?.availableCardMask ?? 0) : (ScreenMemory.deckBlue?.availableCardMask ?? 0));
+                            lastSuggestedBoardPos = -1;
+                            lastSuggestedCardIdx = -1;
                         }
                     }
                 }
@@ -622,12 +908,57 @@ namespace FFTriadBuddy.UI
                         }
                     }
                     
+                    // 首先檢查當前建議的位置和卡牌是否仍然可用（無論 numCardsPlaced 是否變化）
+                    // 這確保即使 numCardsPlaced 沒有變化，如果建議的位置被佔用或卡牌已被使用，也會重新計算
+                    bool shouldRecalculate = false;
+                    if (markerBoard != null && lastSuggestedBoardPos >= 0 && lastSuggestedCardIdx >= 0)
+                    {
+                        bool isCurrentBoardPosAvailable = (lastSuggestedBoardPos < ScreenMemory.gameState.board.Length && 
+                            ScreenMemory.gameState.board[lastSuggestedBoardPos] == null);
+                        
+                        bool isCurrentCardAvailable = false;
+                        if (isPlayerRed)
+                        {
+                            var redDeck = ScreenMemory.deckRed;
+                            if (redDeck != null && lastSuggestedCardIdx >= 0 && lastSuggestedCardIdx < TriadDeckInstance.maxAvailableCards)
+                            {
+                                isCurrentCardAvailable = (redDeck.availableCardMask & (1 << lastSuggestedCardIdx)) != 0;
+                            }
+                        }
+                        else
+                        {
+                            var blueDeck = ScreenMemory.deckBlue;
+                            if (blueDeck != null && lastSuggestedCardIdx >= 0 && lastSuggestedCardIdx < TriadDeckInstance.maxAvailableCards)
+                            {
+                                isCurrentCardAvailable = (blueDeck.availableCardMask & (1 << lastSuggestedCardIdx)) != 0;
+                            }
+                        }
+                        
+                        if (!isCurrentBoardPosAvailable)
+                        {
+                            Logger.WriteLine("  INFO: Current suggestion at board position [{0}] is now occupied, clearing suggestion and recalculating", lastSuggestedBoardPos);
+                            shouldRecalculate = true;
+                        }
+                        else if (!isCurrentCardAvailable)
+                        {
+                            Logger.WriteLine("  INFO: Current suggestion card [{0}] is no longer available (already placed), clearing suggestion and recalculating", lastSuggestedCardIdx);
+                            shouldRecalculate = true;
+                        }
+                    }
+                    
                     // 如果牌桌上有新卡牌被放置，強制清除建議並重新計算
                     if (markerBoard != null && actualNumCardsPlaced > lastNumCardsPlaced)
                     {
                         Logger.WriteLine("  INFO: Board changed (numCardsPlaced: {0} -> {1}), clearing suggestion and recalculating", lastNumCardsPlaced, actualNumCardsPlaced);
+                        shouldRecalculate = true;
+                    }
+                    
+                    if (shouldRecalculate)
+                    {
                         MarkerBoard = null;
                         MarkerDeck = null;
+                        lastSuggestedBoardPos = -1;
+                        lastSuggestedCardIdx = -1;
                         lastNumCardsPlaced = actualNumCardsPlaced;
                         
                         // 強制重新計算
@@ -636,8 +967,11 @@ namespace FFTriadBuddy.UI
                         ETriadGameState recalcTargetState2 = isPlayerRed ? ETriadGameState.InProgressRed : ETriadGameState.InProgressBlue;
                         
                         ScreenMemory.gameState.state = recalcTargetState2;
-                        ScreenMemory.gameSolver.FindNextMove(ScreenMemory.gameState, out int newSolverCardIdx, out int newSolverBoardPos, out var newBestChance);
+                        bool hasMove = ScreenMemory.gameSolver.FindNextMove(ScreenMemory.gameState, out int newSolverCardIdx, out int newSolverBoardPos, out var newBestChance);
                         ScreenMemory.gameState.state = recalcOriginalState2;
+                        
+                        Logger.WriteLine("  DEBUG: Recalculation result: hasMove={0}, cardIdx={1}, boardPos={2}, winChance={3:P2}", 
+                            hasMove, newSolverCardIdx, newSolverBoardPos, newBestChance.winChance);
                         
                         // 使用新的建議（與上面的邏輯相同）
                         var newPlayerDeck = isPlayerRed ? ScreenMemory.deckRed : ScreenMemory.deckBlue;
@@ -669,15 +1003,39 @@ namespace FFTriadBuddy.UI
                             }
                         }
                         
-                        if (newPlayerCardIdx >= 0 && newBoardCardIdx >= 0 && newIsBoardPosAvailable && newIsCardAvailable)
+                        if (hasMove && newPlayerCardIdx >= 0 && newBoardCardIdx >= 0 && newIsBoardPosAvailable && newIsCardAvailable)
                         {
                             try
                             {
-                                Rectangle rectDeckPos = isPlayerRed 
-                                    ? ScreenAnalyzer.scannerTriad.GetRedCardBox(newPlayerCardIdx)
-                                    : ScreenAnalyzer.scannerTriad.GetBlueCardBox(newPlayerCardIdx);
-                                var newMarkerDeck = new ScreenCardVM() { DrawMode = ScreenCoordVM.Mode.Default, Duration = settingsDB.markerDurationCard };
-                                AssignGameBoundsToMarker(newMarkerDeck, rectDeckPos);
+                                // 檢查 cardIdx 是否在可見卡牌範圍內（0-4）
+                                // 如果 cardIdx >= 5，說明是 unknownCardPool 中的卡牌，使用第一個可見卡牌位置作為通用標記
+                                ScreenCardVM newMarkerDeck = null;
+                                if (newPlayerCardIdx < 5)
+                                {
+                                    // 可見卡牌，使用確切位置
+                                    Rectangle rectDeckPos = isPlayerRed 
+                                        ? ScreenAnalyzer.scannerTriad.GetRedCardBox(newPlayerCardIdx)
+                                        : ScreenAnalyzer.scannerTriad.GetBlueCardBox(newPlayerCardIdx);
+                                    newMarkerDeck = new ScreenCardVM() { DrawMode = ScreenCoordVM.Mode.Default, Duration = settingsDB.markerDurationCard };
+                                    AssignGameBoundsToMarker(newMarkerDeck, rectDeckPos);
+                                }
+                                else
+                                {
+                                    // unknownCardPool 中的卡牌，使用第一個可見卡牌位置作為通用標記
+                                    try
+                                    {
+                                        Rectangle rectDeckPos = isPlayerRed 
+                                            ? ScreenAnalyzer.scannerTriad.GetRedCardBox(0)
+                                            : ScreenAnalyzer.scannerTriad.GetBlueCardBox(0);
+                                        newMarkerDeck = new ScreenCardVM() { DrawMode = ScreenCoordVM.Mode.Default, Duration = settingsDB.markerDurationCard };
+                                        AssignGameBoundsToMarker(newMarkerDeck, rectDeckPos);
+                                        Logger.WriteLine("  NOTE: Card from unknownCardPool (cardIdx={0}), using generic card position for marker", newPlayerCardIdx);
+                                    }
+                                    catch (Exception ex)
+                                    {
+                                        Logger.WriteLine("  WARNING: Cannot show card marker for unknownCardPool card (cardIdx={0}): {1}", newPlayerCardIdx, ex.Message);
+                                    }
+                                }
 
                                 Rectangle rectBoardPos = ScreenAnalyzer.scannerTriad.GetBoardCardBox(newBoardCardIdx);
                                 var newMarkerBoard = new ScreenCardVM() { DrawMode = ScreenCoordVM.Mode.Default, Duration = settingsDB.markerDurationCard };
@@ -686,38 +1044,59 @@ namespace FFTriadBuddy.UI
                                 if (isPlayerRed)
                                 {
                                     newMarkerBoard.Result = ScreenCardVM.SolverResult.Lose;
-                                    newMarkerDeck.Result = ScreenCardVM.SolverResult.Lose;
+                                    if (newMarkerDeck != null)
+                                    {
+                                        newMarkerDeck.Result = ScreenCardVM.SolverResult.Lose;
+                                    }
                                 }
                                 else
                                 {
                                     newMarkerBoard.Result = ScreenCardVM.SolverResult.Draw;
-                                    newMarkerDeck.Result = ScreenCardVM.SolverResult.Draw;
+                                    if (newMarkerDeck != null)
+                                    {
+                                        newMarkerDeck.Result = ScreenCardVM.SolverResult.Draw;
+                                    }
                                 }
 
                                 MarkerBoard = newMarkerBoard;
-                                MarkerDeck = newMarkerDeck;
+                                MarkerDeck = newMarkerDeck; // 如果為 null，則不顯示卡牌標記
                                 
-                                Logger.WriteLine("  Recalculated suggestion after board change: boardPos=[{0}], cardIdx=[{1}], {2} {3} (expected: {4}, win: {5:P2})",
+                                // 保存新的建議位置和卡牌索引
+                                lastSuggestedBoardPos = newBoardCardIdx;
+                                lastSuggestedCardIdx = newPlayerCardIdx;
+                                
+                                Logger.WriteLine("  Recalculated suggestion after board change: boardPos=[{0}], cardIdx=[{1}], {2} {3} (expected: {4}, win: {5:P2}), showCardMarker={6}",
                                     newBoardCardIdx, newPlayerCardIdx, recalcPlayerOwner2,
                                     newSolverTriadCard != null ? newSolverTriadCard.Name.GetCodeName() : "??",
-                                    newBestChance.expectedResult, newBestChance.winChance);
+                                    newBestChance.expectedResult, newBestChance.winChance, newMarkerDeck != null);
                             }
-                            catch (Exception) { }
+                            catch (Exception ex)
+                            {
+                                Logger.WriteLine("  ERROR: Exception while setting recalculated suggestion: {0}", ex.Message);
+                            }
                         }
                         else
                         {
-                            Logger.WriteLine("  WARNING: Recalculated suggestion after board change is not available: boardPos=[{0}], cardIdx=[{1}], boardAvailable={2}, cardAvailable={3}",
-                                newBoardCardIdx, newPlayerCardIdx, newIsBoardPosAvailable, newIsCardAvailable);
+                            Logger.WriteLine("  WARNING: Recalculated suggestion after board change is not available: hasMove={0}, boardPos=[{1}], cardIdx=[{2}], boardAvailable={3}, cardAvailable={4}",
+                                hasMove, newBoardCardIdx, newPlayerCardIdx, newIsBoardPosAvailable, newIsCardAvailable);
+                            lastSuggestedBoardPos = -1;
+                            lastSuggestedCardIdx = -1;
                         }
                     }
-                    else if (markerBoard != null)
+                    else
                     {
+                        if (markerBoard != null)
+                        {
                         // 更新 lastNumCardsPlaced（即使没有变化，也要更新以便下次比较）
                         lastNumCardsPlaced = actualNumCardsPlaced;
                         
-                        // 繼續原有的驗證邏輯
-                        // 嘗試找到 MarkerBoard 對應的牌桌位置
-                        int suggestedBoardPos = -1;
+                        // 首先使用保存的位置索引來檢查（更可靠）
+                        int suggestedBoardPos = lastSuggestedBoardPos;
+                        
+                        // 如果保存的位置索引無效，嘗試通過屏幕座標匹配來找到位置
+                        if (suggestedBoardPos < 0 || suggestedBoardPos >= ScreenMemory.gameState.board.Length)
+                        {
+                            suggestedBoardPos = -1;
                         for (int idx = 0; idx < ScreenMemory.gameState.board.Length; idx++)
                         {
                             try
@@ -747,8 +1126,9 @@ namespace FFTriadBuddy.UI
                             }
                             catch (Exception) { }
                         }
+                        }
                         
-                        // 如果找到了對應的位置，檢查該位置是否仍然可用
+                        // 如果找到了對應的位置（無論是通過保存的索引還是屏幕座標匹配），檢查該位置是否仍然可用
                         if (suggestedBoardPos >= 0)
                         {
                             bool isBoardPosAvailable = (suggestedBoardPos < ScreenMemory.gameState.board.Length && 
@@ -760,6 +1140,8 @@ namespace FFTriadBuddy.UI
                                 Logger.WriteLine("  WARNING: Existing suggestion at board position [{0}] is now occupied, clearing suggestion and recalculating", suggestedBoardPos);
                                 MarkerBoard = null;
                                 MarkerDeck = null;
+                                lastSuggestedBoardPos = -1;
+                                lastSuggestedCardIdx = -1;
                                 
                                 // 強制重新計算
                                 ETriadGameState recalcOriginalState2 = ScreenMemory.gameState.state;
@@ -804,11 +1186,35 @@ namespace FFTriadBuddy.UI
                                 {
                                     try
                                     {
-                                        Rectangle rectDeckPos = isPlayerRed 
-                                            ? ScreenAnalyzer.scannerTriad.GetRedCardBox(newPlayerCardIdx)
-                                            : ScreenAnalyzer.scannerTriad.GetBlueCardBox(newPlayerCardIdx);
-                                        var newMarkerDeck = new ScreenCardVM() { DrawMode = ScreenCoordVM.Mode.Default, Duration = settingsDB.markerDurationCard };
-                                        AssignGameBoundsToMarker(newMarkerDeck, rectDeckPos);
+                                        // 檢查 cardIdx 是否在可見卡牌範圍內（0-4）
+                                        // 如果 cardIdx >= 5，說明是 unknownCardPool 中的卡牌，使用第一個可見卡牌位置作為通用標記
+                                        ScreenCardVM newMarkerDeck = null;
+                                        if (newPlayerCardIdx < 5)
+                                        {
+                                            // 可見卡牌，使用確切位置
+                                            Rectangle rectDeckPos = isPlayerRed 
+                                                ? ScreenAnalyzer.scannerTriad.GetRedCardBox(newPlayerCardIdx)
+                                                : ScreenAnalyzer.scannerTriad.GetBlueCardBox(newPlayerCardIdx);
+                                            newMarkerDeck = new ScreenCardVM() { DrawMode = ScreenCoordVM.Mode.Default, Duration = settingsDB.markerDurationCard };
+                                            AssignGameBoundsToMarker(newMarkerDeck, rectDeckPos);
+                                        }
+                                        else
+                                        {
+                                            // unknownCardPool 中的卡牌，使用第一個可見卡牌位置作為通用標記
+                                            try
+                                            {
+                                                Rectangle rectDeckPos = isPlayerRed 
+                                                    ? ScreenAnalyzer.scannerTriad.GetRedCardBox(0)
+                                                    : ScreenAnalyzer.scannerTriad.GetBlueCardBox(0);
+                                                newMarkerDeck = new ScreenCardVM() { DrawMode = ScreenCoordVM.Mode.Default, Duration = settingsDB.markerDurationCard };
+                                                AssignGameBoundsToMarker(newMarkerDeck, rectDeckPos);
+                                                Logger.WriteLine("  NOTE: Card from unknownCardPool (cardIdx={0}), using generic card position for marker", newPlayerCardIdx);
+                                            }
+                                            catch (Exception ex)
+                                            {
+                                                Logger.WriteLine("  WARNING: Cannot show card marker for unknownCardPool card (cardIdx={0}): {1}", newPlayerCardIdx, ex.Message);
+                                            }
+                                        }
 
                                         Rectangle rectBoardPos = ScreenAnalyzer.scannerTriad.GetBoardCardBox(newBoardCardIdx);
                                         var newMarkerBoard = new ScreenCardVM() { DrawMode = ScreenCoordVM.Mode.Default, Duration = settingsDB.markerDurationCard };
@@ -817,16 +1223,26 @@ namespace FFTriadBuddy.UI
                                         if (isPlayerRed)
                                         {
                                             newMarkerBoard.Result = ScreenCardVM.SolverResult.Lose;
-                                            newMarkerDeck.Result = ScreenCardVM.SolverResult.Lose;
+                                            if (newMarkerDeck != null)
+                                            {
+                                                newMarkerDeck.Result = ScreenCardVM.SolverResult.Lose;
+                                            }
                                         }
                                         else
                                         {
                                             newMarkerBoard.Result = ScreenCardVM.SolverResult.Draw;
-                                            newMarkerDeck.Result = ScreenCardVM.SolverResult.Draw;
+                                            if (newMarkerDeck != null)
+                                            {
+                                                newMarkerDeck.Result = ScreenCardVM.SolverResult.Draw;
+                                            }
                                         }
 
                                         MarkerBoard = newMarkerBoard;
-                                        MarkerDeck = newMarkerDeck;
+                                        MarkerDeck = newMarkerDeck; // 如果為 null，則不顯示卡牌標記
+                                        
+                                        // 保存新的建議位置和卡牌索引
+                                        lastSuggestedBoardPos = newBoardCardIdx;
+                                        lastSuggestedCardIdx = newPlayerCardIdx;
                                         
                                         Logger.WriteLine("  Recalculated suggestion: boardPos=[{0}], cardIdx=[{1}], {2} {3} (expected: {4}, win: {5:P2})",
                                             newBoardCardIdx, newPlayerCardIdx, recalcPlayerOwner2,
@@ -835,10 +1251,20 @@ namespace FFTriadBuddy.UI
                                     }
                                     catch (Exception) { }
                                 }
+                                else
+                                {
+                                    lastSuggestedBoardPos = -1;
+                                    lastSuggestedCardIdx = -1;
+                                }
                             }
                             else
                             {
                                 // refresh markers (位置仍然可用)
+                                // 確保保存的位置索引仍然有效
+                                if (lastSuggestedBoardPos != suggestedBoardPos)
+                                {
+                                    lastSuggestedBoardPos = suggestedBoardPos;
+                                }
                                 var tempBoard = markerBoard;
                                 var tempDeck = markerDeck;
                                 MarkerBoard = null; MarkerBoard = tempBoard;
@@ -853,11 +1279,156 @@ namespace FFTriadBuddy.UI
                             MarkerBoard = null; MarkerBoard = tempBoard;
                             MarkerDeck = null; MarkerDeck = tempDeck;
                         }
-                    }
-                    else
-                    {
-                        // 沒有現有建議，更新 lastNumCardsPlaced 以便下次比較
-                        lastNumCardsPlaced = actualNumCardsPlaced;
+                        }
+                        else
+                        {
+                            // 沒有現有建議，更新 lastNumCardsPlaced 以便下次比較
+                            lastNumCardsPlaced = actualNumCardsPlaced;
+                            
+                            // 沒有現有建議，即使 updateFlags == None，也應該重新計算建議
+                            // 這確保在第一次掃描或建議被清除後，仍然會顯示新的建議
+                            
+                            // 重新計算建議
+                            ETriadGameState recalcOriginalState3 = ScreenMemory.gameState.state;
+                            ETriadCardOwner recalcPlayerOwner3 = isPlayerRed ? ETriadCardOwner.Red : ETriadCardOwner.Blue;
+                            ETriadGameState recalcTargetState3 = isPlayerRed ? ETriadGameState.InProgressRed : ETriadGameState.InProgressBlue;
+                            
+                            ScreenMemory.gameState.state = recalcTargetState3;
+                            ScreenMemory.gameSolver.FindNextMove(ScreenMemory.gameState, out int newSolverCardIdx3, out int newSolverBoardPos3, out var newBestChance3);
+                            ScreenMemory.gameState.state = recalcOriginalState3;
+                            
+                            // 使用新的建議
+                            var newPlayerDeck3 = isPlayerRed ? ScreenMemory.deckRed : ScreenMemory.deckBlue;
+                            var newSolverTriadCard3 = newPlayerDeck3.GetCard(newSolverCardIdx3);
+                            
+                            int newPlayerCardIdx3 = newSolverCardIdx3;
+                            int newBoardCardIdx3 = newSolverBoardPos3;
+                            
+                            bool newIsBoardPosAvailable3 = (newBoardCardIdx3 >= 0 && newBoardCardIdx3 < ScreenMemory.gameState.board.Length && 
+                                ScreenMemory.gameState.board[newBoardCardIdx3] == null);
+                            
+                            bool newIsCardAvailable3 = false;
+                            if (isPlayerRed)
+                            {
+                                var redDeck = ScreenMemory.deckRed;
+                                if (redDeck != null && newPlayerCardIdx3 >= 0 && newPlayerCardIdx3 < TriadDeckInstance.maxAvailableCards)
+                                {
+                                    newIsCardAvailable3 = (redDeck.availableCardMask & (1 << newPlayerCardIdx3)) != 0;
+                                }
+                            }
+                            else
+                            {
+                                var blueDeck = ScreenMemory.deckBlue;
+                                if (blueDeck != null && newPlayerCardIdx3 >= 0 && newPlayerCardIdx3 < TriadDeckInstance.maxAvailableCards)
+                                {
+                                    newIsCardAvailable3 = (blueDeck.availableCardMask & (1 << newPlayerCardIdx3)) != 0;
+                                }
+                            }
+                            
+                            // 檢查新建議的卡牌是否在牌桌上
+                            bool newIsCardOnBoard3 = false;
+                            if (ScreenMemory.gameState.board != null && newPlayerCardIdx3 >= 0)
+                            {
+                                var newSuggestedCard3 = newPlayerDeck3.GetCard(newPlayerCardIdx3);
+                                if (newSuggestedCard3 != null)
+                                {
+                                    for (int boardIdx = 0; boardIdx < ScreenMemory.gameState.board.Length; boardIdx++)
+                                    {
+                                        if (ScreenMemory.gameState.board[boardIdx] != null &&
+                                            ScreenMemory.gameState.board[boardIdx].card == newSuggestedCard3 &&
+                                            ScreenMemory.gameState.board[boardIdx].owner == recalcPlayerOwner3)
+                                        {
+                                            newIsCardOnBoard3 = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                            
+                            if (newIsCardOnBoard3)
+                            {
+                                newIsCardAvailable3 = false; // 卡牌在牌桌上，標記為不可用
+                            }
+                            
+                            if (newPlayerCardIdx3 >= 0 && newBoardCardIdx3 >= 0 && newIsBoardPosAvailable3 && newIsCardAvailable3 && !newIsCardOnBoard3)
+                            {
+                                try
+                                {
+                                    // 檢查 cardIdx 是否在可見卡牌範圍內（0-4）
+                                    // 如果 cardIdx >= 5，說明是 unknownCardPool 中的卡牌，使用第一個可見卡牌位置作為通用標記
+                                    ScreenCardVM newMarkerDeck3 = null;
+                                    if (newPlayerCardIdx3 < 5)
+                                    {
+                                        // 可見卡牌，使用確切位置
+                                        Rectangle rectDeckPos3 = isPlayerRed 
+                                            ? ScreenAnalyzer.scannerTriad.GetRedCardBox(newPlayerCardIdx3)
+                                            : ScreenAnalyzer.scannerTriad.GetBlueCardBox(newPlayerCardIdx3);
+                                        newMarkerDeck3 = new ScreenCardVM() { DrawMode = ScreenCoordVM.Mode.Default, Duration = settingsDB.markerDurationCard };
+                                        AssignGameBoundsToMarker(newMarkerDeck3, rectDeckPos3);
+                                    }
+                                    else
+                                    {
+                                        // unknownCardPool 中的卡牌，使用第一個可見卡牌位置作為通用標記
+                                        try
+                                        {
+                                            Rectangle rectDeckPos3 = isPlayerRed 
+                                                ? ScreenAnalyzer.scannerTriad.GetRedCardBox(0)
+                                                : ScreenAnalyzer.scannerTriad.GetBlueCardBox(0);
+                                            newMarkerDeck3 = new ScreenCardVM() { DrawMode = ScreenCoordVM.Mode.Default, Duration = settingsDB.markerDurationCard };
+                                            AssignGameBoundsToMarker(newMarkerDeck3, rectDeckPos3);
+                                            Logger.WriteLine("  NOTE: Card from unknownCardPool (cardIdx={0}), using generic card position for marker", newPlayerCardIdx3);
+                                        }
+                                        catch (Exception ex)
+                                        {
+                                            Logger.WriteLine("  WARNING: Cannot show card marker for unknownCardPool card (cardIdx={0}): {1}", newPlayerCardIdx3, ex.Message);
+                                        }
+                                    }
+
+                                    Rectangle rectBoardPos3 = ScreenAnalyzer.scannerTriad.GetBoardCardBox(newBoardCardIdx3);
+                                    var newMarkerBoard3 = new ScreenCardVM() { DrawMode = ScreenCoordVM.Mode.Default, Duration = settingsDB.markerDurationCard };
+                                    AssignGameBoundsToMarker(newMarkerBoard3, rectBoardPos3);
+
+                                    if (isPlayerRed)
+                                    {
+                                        newMarkerBoard3.Result = ScreenCardVM.SolverResult.Lose;
+                                        if (newMarkerDeck3 != null)
+                                        {
+                                            newMarkerDeck3.Result = ScreenCardVM.SolverResult.Lose;
+                                        }
+                                    }
+                                    else
+                                    {
+                                        newMarkerBoard3.Result = ScreenCardVM.SolverResult.Draw;
+                                        if (newMarkerDeck3 != null)
+                                        {
+                                            newMarkerDeck3.Result = ScreenCardVM.SolverResult.Draw;
+                                        }
+                                    }
+
+                                    MarkerBoard = newMarkerBoard3;
+                                    MarkerDeck = newMarkerDeck3; // 如果為 null，則不顯示卡牌標記
+                                    
+                                    // 保存新的建議位置和卡牌索引
+                                    lastSuggestedBoardPos = newBoardCardIdx3;
+                                    lastSuggestedCardIdx = newPlayerCardIdx3;
+                                    
+                                    Logger.WriteLine("  Recalculated suggestion (no existing marker): boardPos=[{0}], cardIdx=[{1}], {2} {3} (expected: {4}, win: {5:P2})",
+                                        newBoardCardIdx3, newPlayerCardIdx3, recalcPlayerOwner3,
+                                        newSolverTriadCard3 != null ? newSolverTriadCard3.Name.GetCodeName() : "??",
+                                        newBestChance3.expectedResult, newBestChance3.winChance);
+                                }
+                                catch (Exception) { }
+                            }
+                            else
+                            {
+                                // 重新計算後，新的建議仍然不可用，記錄詳細信息以便調試
+                                Logger.WriteLine("  WARNING: Recalculated suggestion (no existing marker) is still not available: boardPos=[{0}], cardIdx=[{1}], boardAvailable={2}, cardAvailable={3}, isCardOnBoard={4}, availableCardMask=0x{5:X8}",
+                                    newBoardCardIdx3, newPlayerCardIdx3, newIsBoardPosAvailable3, newIsCardAvailable3, newIsCardOnBoard3,
+                                    isPlayerRed ? (ScreenMemory.deckRed?.availableCardMask ?? 0) : (ScreenMemory.deckBlue?.availableCardMask ?? 0));
+                                lastSuggestedBoardPos = -1;
+                                lastSuggestedCardIdx = -1;
+                            }
+                        }
                     }
                 }
             }

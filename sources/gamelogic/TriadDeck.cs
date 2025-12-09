@@ -534,7 +534,7 @@ namespace FFTriadBuddy
             return -1;
         }
 
-        public void UpdateAvailableCards(TriadCard[] screenCards, TriadCardInstance[] boardCards = null)
+        public void UpdateAvailableCards(TriadCard[] screenCards, TriadCardInstance[] boardCards = null, ETriadCardOwner? deckOwner = null)
         {
             int previousAvailableCardMask = availableCardMask; // Store previous mask for comparison
             // Save previous cards before copying new ones
@@ -550,32 +550,54 @@ namespace FFTriadBuddy
             int hiddenCardId = TriadCardDB.Get().hiddenCard.Id;
             for (int Idx = 0; Idx < cards.Length; Idx++)
             {
+                // 檢查這張卡牌是否在牌桌上（只檢查對應所有者的卡牌）
+                // 如果 deckOwner 為 null，則檢查所有卡牌（向後兼容）
+                bool isCardOnBoard = false;
+                int boardPosition = -1;
+                ETriadCardOwner? cardOwnerOnBoard = null;
+                if (boardCards != null)
+                {
+                    TriadCard cardToCheck = cards[Idx] ?? previousCards[Idx];
+                    if (cardToCheck != null)
+                    {
+                        for (int boardIdx = 0; boardIdx < boardCards.Length; boardIdx++)
+                        {
+                            if (boardCards[boardIdx] != null && boardCards[boardIdx].card == cardToCheck)
+                            {
+                                // 如果指定了 deckOwner，只檢查該所有者的卡牌
+                                if (!deckOwner.HasValue || boardCards[boardIdx].owner == deckOwner.Value)
+                                {
+                                    isCardOnBoard = true;
+                                    boardPosition = boardIdx;
+                                    cardOwnerOnBoard = boardCards[boardIdx].owner;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                
                 if (cards[Idx] != null)
                 {
                     if (cards[Idx].Id != hiddenCardId)
                     {
-                        availableCardMask |= (1 << Idx);
+                        // 只有在卡牌不在牌桌上時，才標記為可用
+                        if (!isCardOnBoard)
+                        {
+                            availableCardMask |= (1 << Idx);
+                        }
+                        else
+                        {
+                            // 卡牌在牌桌上，標記為已放置
+                            // 注意：即使卡牌在 screenCards 中仍然顯示，如果它在牌桌上，我們也不應該標記為可用
+                            // 這確保已使用的卡牌不會被再次建議
+                            numPlaced++;
+                        }
                     }
                 }
                 else
                 {
                     // If card is null, check if it's actually placed on the board
-                    bool isCardOnBoard = false;
-                    if (boardCards != null && previousCards[Idx] != null)
-                    {
-                        // Check if this card is on the board (owned by blue player)
-                        for (int boardIdx = 0; boardIdx < boardCards.Length; boardIdx++)
-                        {
-                            if (boardCards[boardIdx] != null && 
-                                boardCards[boardIdx].owner == ETriadCardOwner.Blue && 
-                                boardCards[boardIdx].card == previousCards[Idx])
-                            {
-                                isCardOnBoard = true;
-                                break;
-                            }
-                        }
-                    }
-
                     if (!isCardOnBoard)
                     {
                         // If not on board, and it's null in screenCards, it means it's either hidden or truly gone.

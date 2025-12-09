@@ -267,13 +267,37 @@ namespace FFTriadBuddy
                     // 已移除詳細的 EnsureDecksInitialized 填充日誌以減少 log 文件大小
                     
                     // 更新 availableCardMask（添加 unknownCardPool 的位）
+                    // 但首先清除已經在牌桌上的卡牌
                     int numVisibleCards = 5;
                     int firstUnknownPoolIdx = numVisibleCards + deckBlue.deck.knownCards.Count;
                     int maxUnknownPoolBits = Math.Min(deckBlue.deck.unknownCardPool.Count, Math.Min(10, 31 - firstUnknownPoolIdx));
                     if (maxUnknownPoolBits > 0)
                     {
                         int unknownPoolMask = ((1 << maxUnknownPoolBits) - 1) << firstUnknownPoolIdx;
-                        int visibleCardsMask = deckBlue.availableCardMask; // 保留現有的可見卡牌位
+                        int visibleCardsMask = deckBlue.availableCardMask & 0x1F; // 只包含可見卡牌（0-4 位）
+                        
+                        // 清除已經在牌桌上的卡牌（藍方擁有）
+                        if (this.gameState != null && this.gameState.board != null)
+                        {
+                            for (int idx = 0; idx < deckBlue.cards.Length; idx++)
+                            {
+                                if (deckBlue.cards[idx] != null && (visibleCardsMask & (1 << idx)) != 0)
+                                {
+                                    // 檢查這張卡牌是否在牌桌上（藍方擁有）
+                                    for (int boardIdx = 0; boardIdx < this.gameState.board.Length; boardIdx++)
+                                    {
+                                        if (this.gameState.board[boardIdx] != null &&
+                                            this.gameState.board[boardIdx].owner == ETriadCardOwner.Blue &&
+                                            this.gameState.board[boardIdx].card == deckBlue.cards[idx])
+                                        {
+                                            visibleCardsMask &= ~(1 << idx); // 清除這張卡牌的位
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        
                         deckBlue.availableCardMask = visibleCardsMask | unknownPoolMask;
                         Logger.WriteLine("EnsureDecksInitialized: 設置藍方 availableCardMask=0x{0:X8} ({1})", deckBlue.availableCardMask, deckBlue.availableCardMask);
                     }
@@ -619,7 +643,38 @@ namespace FFTriadBuddy
                             }
                         }
                         
-                        deckBlue.UpdateAvailableCards(screenGame.blueDeck, gameState != null ? gameState.board : null);
+                        deckBlue.UpdateAvailableCards(screenGame.blueDeck, gameState != null ? gameState.board : null, ETriadCardOwner.Blue);
+                        
+                        // 記錄 UpdateAvailableCards 之後的結果（調試用）
+                        int visibleCardsMaskAfterUpdate = deckBlue.availableCardMask & 0x1F; // 只包含可見卡牌（0-4 位）
+                        
+                        // 調試：檢查哪些卡牌在牌桌上但仍在 availableCardMask 中
+                        // 注意：這個檢查必須在 UpdateAvailableCards 之後進行，因為 UpdateAvailableCards 可能沒有正確清除在牌桌上的卡牌
+                        if (gameState != null && gameState.board != null)
+                        {
+                            for (int idx = 0; idx < deckBlue.cards.Length; idx++)
+                            {
+                                if (deckBlue.cards[idx] != null && (visibleCardsMaskAfterUpdate & (1 << idx)) != 0)
+                                {
+                                    // 檢查這張卡牌是否在牌桌上（藍方擁有）
+                                    for (int boardIdx = 0; boardIdx < gameState.board.Length; boardIdx++)
+                                    {
+                                        if (gameState.board[boardIdx] != null &&
+                                            gameState.board[boardIdx].owner == ETriadCardOwner.Blue &&
+                                            gameState.board[boardIdx].card == deckBlue.cards[idx])
+                                        {
+                                            if (logScan)
+                                            {
+                                                Logger.WriteLine("  WARNING: Blue card[{0}] ({1}) is on board at position[{2}] but still in availableCardMask! Clearing it.",
+                                                    idx, deckBlue.cards[idx].Name.GetCodeName(), boardIdx);
+                                            }
+                                            visibleCardsMaskAfterUpdate &= ~(1 << idx);
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         
                         // 如果藍方有 unknownCardPool（無論是紅方還是藍方），添加 unknownCardPool 的位到 availableCardMask
                         if (deckBlue.deck != null && deckBlue.deck.unknownCardPool.Count > 0)
@@ -631,7 +686,38 @@ namespace FFTriadBuddy
                             if (maxUnknownPoolBits > 0)
                             {
                                 int unknownPoolMask = ((1 << maxUnknownPoolBits) - 1) << firstUnknownPoolIdx;
-                                int visibleCardsMask = deckBlue.availableCardMask; // 只包含可見卡牌（0-4 位）
+                                // 使用 UpdateAvailableCards 的結果，而不是重新計算 visibleCardsMask
+                                // 這樣可以保留 UpdateAvailableCards 已經清除的在牌桌上的卡牌
+                                // visibleCardsMaskAfterUpdate 已經在調試代碼中清除了在牌桌上的卡牌
+                                int visibleCardsMask = visibleCardsMaskAfterUpdate; // 使用 UpdateAvailableCards 的結果（可能已修正）
+                                
+                                // 再次確保清除在牌桌上的卡牌（雙重檢查）
+                                if (gameState != null && gameState.board != null)
+                                {
+                                    for (int idx = 0; idx < deckBlue.cards.Length; idx++)
+                                    {
+                                        if (deckBlue.cards[idx] != null && (visibleCardsMask & (1 << idx)) != 0)
+                                        {
+                                            // 檢查這張卡牌是否在牌桌上（藍方擁有）
+                                            for (int boardIdx = 0; boardIdx < gameState.board.Length; boardIdx++)
+                                            {
+                                                if (gameState.board[boardIdx] != null &&
+                                                    gameState.board[boardIdx].owner == ETriadCardOwner.Blue &&
+                                                    gameState.board[boardIdx].card == deckBlue.cards[idx])
+                                                {
+                                                    visibleCardsMask &= ~(1 << idx); // 清除這張卡牌的位
+                                                    if (logScan)
+                                                    {
+                                                        Logger.WriteLine("  INFO: Blue card[{0}] ({1}) is on board at position[{2}], clearing from availableCardMask.",
+                                                            idx, deckBlue.cards[idx].Name.GetCodeName(), boardIdx);
+                                                    }
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                
                                 deckBlue.availableCardMask = visibleCardsMask | unknownPoolMask;
                                 
                                 // 設置 unknownPoolMask
@@ -867,7 +953,38 @@ namespace FFTriadBuddy
                             }
                         }
                         
-                        deckBlue.UpdateAvailableCards(screenGame.blueDeck, gameState != null ? gameState.board : null);
+                        deckBlue.UpdateAvailableCards(screenGame.blueDeck, gameState != null ? gameState.board : null, ETriadCardOwner.Blue);
+                        
+                        // 記錄 UpdateAvailableCards 之後的結果（調試用）
+                        int visibleCardsMaskAfterUpdate = deckBlue.availableCardMask & 0x1F; // 只包含可見卡牌（0-4 位）
+                        
+                        // 調試：檢查哪些卡牌在牌桌上但仍在 availableCardMask 中
+                        // 注意：這個檢查必須在 UpdateAvailableCards 之後進行，因為 UpdateAvailableCards 可能沒有正確清除在牌桌上的卡牌
+                        if (gameState != null && gameState.board != null)
+                        {
+                            for (int idx = 0; idx < deckBlue.cards.Length; idx++)
+                            {
+                                if (deckBlue.cards[idx] != null && (visibleCardsMaskAfterUpdate & (1 << idx)) != 0)
+                                {
+                                    // 檢查這張卡牌是否在牌桌上（藍方擁有）
+                                    for (int boardIdx = 0; boardIdx < gameState.board.Length; boardIdx++)
+                                    {
+                                        if (gameState.board[boardIdx] != null &&
+                                            gameState.board[boardIdx].owner == ETriadCardOwner.Blue &&
+                                            gameState.board[boardIdx].card == deckBlue.cards[idx])
+                                        {
+                                            if (logScan)
+                                            {
+                                                Logger.WriteLine("  WARNING: Blue card[{0}] ({1}) is on board at position[{2}] but still in availableCardMask! Clearing it.",
+                                                    idx, deckBlue.cards[idx].Name.GetCodeName(), boardIdx);
+                                            }
+                                            visibleCardsMaskAfterUpdate &= ~(1 << idx);
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         
                         // 如果藍方有 unknownCardPool（無論是紅方還是藍方），添加 unknownCardPool 的位到 availableCardMask
                         if (deckBlue.deck != null && deckBlue.deck.unknownCardPool.Count > 0)
@@ -879,7 +996,38 @@ namespace FFTriadBuddy
                             if (maxUnknownPoolBits > 0)
                             {
                                 int unknownPoolMask = ((1 << maxUnknownPoolBits) - 1) << firstUnknownPoolIdx;
-                                int visibleCardsMask = deckBlue.availableCardMask; // 只包含可見卡牌（0-4 位）
+                                // 使用 UpdateAvailableCards 的結果，而不是重新計算 visibleCardsMask
+                                // 這樣可以保留 UpdateAvailableCards 已經清除的在牌桌上的卡牌
+                                // visibleCardsMaskAfterUpdate 已經在調試代碼中清除了在牌桌上的卡牌
+                                int visibleCardsMask = visibleCardsMaskAfterUpdate; // 使用 UpdateAvailableCards 的結果（可能已修正）
+                                
+                                // 再次確保清除在牌桌上的卡牌（雙重檢查）
+                                if (gameState != null && gameState.board != null)
+                                {
+                                    for (int idx = 0; idx < deckBlue.cards.Length; idx++)
+                                    {
+                                        if (deckBlue.cards[idx] != null && (visibleCardsMask & (1 << idx)) != 0)
+                                        {
+                                            // 檢查這張卡牌是否在牌桌上（藍方擁有）
+                                            for (int boardIdx = 0; boardIdx < gameState.board.Length; boardIdx++)
+                                            {
+                                                if (gameState.board[boardIdx] != null &&
+                                                    gameState.board[boardIdx].owner == ETriadCardOwner.Blue &&
+                                                    gameState.board[boardIdx].card == deckBlue.cards[idx])
+                                                {
+                                                    visibleCardsMask &= ~(1 << idx); // 清除這張卡牌的位
+                                                    if (logScan)
+                                                    {
+                                                        Logger.WriteLine("  INFO: Blue card[{0}] ({1}) is on board at position[{2}], clearing from availableCardMask.",
+                                                            idx, deckBlue.cards[idx].Name.GetCodeName(), boardIdx);
+                                                    }
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                
                                 deckBlue.availableCardMask = visibleCardsMask | unknownPoolMask;
                                 
                                 // 設置 unknownPoolMask
@@ -1384,7 +1532,7 @@ namespace FFTriadBuddy
                 // history data to compare with. 
                 // Ignore board data here, cards could be placed by blue and are still available for red deck
 
-                deckRed.UpdateAvailableCards(screenCardsRed);
+                deckRed.UpdateAvailableCards(screenCardsRed, gameState != null ? gameState.board : null, ETriadCardOwner.Red);
                 
                 // 當無法比較前一個狀態時，我們應該只使用可見卡牌的位掩碼
                 // 而不是 allDeckAvailableMask（包含所有 unknownCardPool）
