@@ -1,58 +1,14 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
-<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
-    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
-    <ProjectGuid>{4FE48C06-9E9C-46C9-A53E-CFE06EFDCBDC}</ProjectGuid>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <OutputType>WinExe</OutputType>
-    <RootNamespace>FFTriadBuddy</RootNamespace>
-    <AssemblyName>FFTriadBuddy</AssemblyName>
-    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
-    <FileAlignment>512</FileAlignment>
-    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
-    <IsWebBootstrapper>false</IsWebBootstrapper>
-    <TargetFrameworkProfile />
-    <PublishUrl>publish\</PublishUrl>
-    <Install>true</Install>
-    <InstallFrom>Disk</InstallFrom>
-    <UpdateEnabled>false</UpdateEnabled>
-    <UpdateMode>Foreground</UpdateMode>
-    <UpdateInterval>7</UpdateInterval>
-    <UpdateIntervalUnits>Days</UpdateIntervalUnits>
-    <UpdatePeriodically>false</UpdatePeriodically>
-    <UpdateRequired>false</UpdateRequired>
-    <MapFileExtensions>true</MapFileExtensions>
-    <ApplicationRevision>0</ApplicationRevision>
-    <ApplicationVersion>1.0.0.%2a</ApplicationVersion>
-    <UseApplicationTrust>false</UseApplicationTrust>
-    <BootstrapperEnabled>true</BootstrapperEnabled>
-  </PropertyGroup>
-  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
-    <PlatformTarget>AnyCPU</PlatformTarget>
-    <DebugSymbols>true</DebugSymbols>
-    <DebugType>full</DebugType>
-    <Optimize>false</Optimize>
-    <OutputPath>bin\Debug\</OutputPath>
-    <DefineConstants>DEBUG;TRACE</DefineConstants>
-    <ErrorReport>prompt</ErrorReport>
-    <WarningLevel>4</WarningLevel>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Prefer32Bit>false</Prefer32Bit>
-  </PropertyGroup>
-  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
-    <PlatformTarget>AnyCPU</PlatformTarget>
-    <DebugType>pdbonly</DebugType>
-    <Optimize>true</Optimize>
-    <OutputPath>bin\Release\</OutputPath>
-    <DefineConstants>TRACE</DefineConstants>
-    <ErrorReport>prompt</ErrorReport>
-    <WarningLevel>4</WarningLevel>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Prefer32Bit>false</Prefer32Bit>
-  </PropertyGroup>
-  <PropertyGroup>
     <ApplicationIcon>card.ico</ApplicationIcon>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="System" />
@@ -347,31 +303,16 @@
     <Compile Include="googleapi\GoogleClientMissingIdentifiers.cs" />
     <Compile Remove="googleapi\GoogleClientIdentifiers.cs" />
   </ItemGroup>
-  <ItemGroup>
-    <BootstrapperPackage Include=".NETFramework,Version=v4.6.1">
-      <Visible>False</Visible>
-      <ProductName>Microsoft .NET Framework 4.6.1 %28x86 and x64%29</ProductName>
-      <Install>true</Install>
-    </BootstrapperPackage>
-    <BootstrapperPackage Include="Microsoft.Net.Framework.3.5.SP1">
-      <Visible>False</Visible>
-      <ProductName>.NET Framework 3.5 SP1</ProductName>
-      <Install>false</Install>
-    </BootstrapperPackage>
-  </ItemGroup>
-  <ItemGroup />
-  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
-  <Target Name="BeforeBuild">
+  <Target Name="ZipAssets" BeforeTargets="BeforeBuild">
     <CreateItem Include="$(ProjectDir)loc\strings*.resx">
       <Output TaskParameter="Include" ItemName="LocFiles" />
     </CreateItem>
-    <Delete Files="$(ProjectDir)\assets.zip" />
-    <MakeDir Directories="$(SolutionDir)\assets\loc" />
-    <Copy SourceFiles="@(LocFiles)" DestinationFolder="$(SolutionDir)\assets\loc" />
-    <ZipDir ZipFileName="$(ProjectDir)\assets.zip" DirectoryName="$(SolutionDir)\assets" />
-    <RemoveDir Directories="$(SolutionDir)\assets\loc" />
+    <MakeDir Directories="$(MSBuildProjectDirectory)\..\assets\loc" />
+    <Copy SourceFiles="@(LocFiles)" DestinationFolder="$(MSBuildProjectDirectory)\..\assets\loc" />
+    <ZipDirectory Overwrite="true" DestinationFile="$(ProjectDir)\assets.zip" SourceDirectory="$(MSBuildProjectDirectory)\..\assets" />
+    <RemoveDir Directories="$(MSBuildProjectDirectory)\..\assets\loc" />
   </Target>
-  <Target Name="AfterBuild" Condition=" '$(Configuration)' == 'Release' ">
+  <Target Name="ZipRelease" AfterTargets="Build" Condition=" '$(Configuration)' == 'Release' ">
     <GetAssemblyIdentity AssemblyFiles="$(TargetPath)">
       <Output TaskParameter="Assemblies" ItemName="myAssemblyInfo" />
     </GetAssemblyIdentity>
@@ -379,37 +320,13 @@
       <Pattern>(\d+)</Pattern>
       <In>%(myAssemblyInfo.Version)</In>
       <MajorVersion>$([System.Text.RegularExpressions.Regex]::Match($(In), $(Pattern)))</MajorVersion>
-      <ReleaseZipPath>$(SolutionDir)\releases\release-v$(MajorVersion).zip</ReleaseZipPath>
-      <ReleaseZipTemp>$(SolutionDir)\releases\temp</ReleaseZipTemp>
+      <ReleaseZipPath>$(MSBuildProjectDirectory)\..\releases\release-v$(MajorVersion).zip</ReleaseZipPath>
+      <ReleaseZipTemp>$(MSBuildProjectDirectory)\..\releases\temp</ReleaseZipTemp>
     </PropertyGroup>
     <MakeDir Directories="$(ReleaseZipTemp)" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(ReleaseZipTemp)" />
-    <Delete Files="$(ReleaseZipPath)" />
-    <ZipDir ZipFileName="$(ReleaseZipPath)" DirectoryName="$(ReleaseZipTemp)" />
+    <ZipDirectory Overwrite="true" DestinationFile="$(ReleaseZipPath)" SourceDirectory="$(ReleaseZipTemp)" />
     <RemoveDir Directories="$(ReleaseZipTemp)" />
     <Message Text="Created $(ReleaseZipPath)" Importance="high" />
   </Target>
-  <UsingTask TaskName="ZipDir" TaskFactory="CodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.v12.0.dll">
-    <ParameterGroup>
-      <ZipFileName ParameterType="System.String" Required="true" />
-      <DirectoryName ParameterType="System.String" Required="true" />
-    </ParameterGroup>
-    <Task>
-      <Reference Include="System.IO.Compression.FileSystem" />
-      <Using Namespace="System.IO.Compression" />
-      <Code Type="Fragment" Language="cs"><![CDATA[
-      try
-      {
-        Log.LogMessage(string.Format("Zipping Directory {0} to {1}", DirectoryName, ZipFileName));
-        ZipFile.CreateFromDirectory( DirectoryName, ZipFileName );
-        return true;
-      }
-      catch(Exception ex)
-      {
-        Log.LogErrorFromException(ex);
-        return false;
-      }
-    ]]></Code>
-    </Task>
-  </UsingTask>
 </Project>
