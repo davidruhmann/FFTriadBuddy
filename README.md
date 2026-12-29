@@ -1,5 +1,5 @@
 # FFTriadBuddy
-Helper program for Triple Triad minigame in [Final Fantasy XIV](https://www.finalfantasyxiv.com/), NPC matches only.  
+Helper program for the Triple Triad minigame in [Final Fantasy XIV](https://www.finalfantasyxiv.com/). See the [fork changelog](CHANGELOG.md) for details.
 (All used icons are property of SQUARE-ENIX Ltd. All rights reserved)
 
 Features:
