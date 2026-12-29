@@ -6,8 +6,7 @@ Add new entries at the top with the date, commit, and impact on players or devel
 
 ## 2026-12-28
 
-- Migrated the desktop app to .NET 11 and disabled automatic updates. Extract all files in the release ZIP and install the .NET 11 Desktop Runtime. Updated the Python training dependencies.
-
+- Migrated the desktop app to .NET 11 and disabled automatic updates. Extract all files in the release ZIP and install the .NET 11 Desktop Runtime. Updated the Python training dependencies. (`13ad441`)
 - Added Immortal Remains, Kam'lanaut, Eald'narche, and Necron. Renumbered King Elmer III from 444 to 448 and added icons for IDs 445–448. (`adf6b05`)
 - Added the Hume black mage in Lower Jeuno, with Kam'lanaut as a reward. The empty opponent record moved to ID 131. (`adf6b05`)
 - Converted the WPF project to SDK-style format while keeping .NET Framework 4.8. MSBuild now packages assets before the build and creates a versioned ZIP after Release builds. (`a802b16`)
