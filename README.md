@@ -15,10 +15,10 @@ Dalamud plugin can be found here: https://github.com/MgAl2O4/FFTriadBuddyDalamud
 
 
 ## Instructions
-1. Download [latest release](https://github.com/MgAl2O4/FFTriadBuddy/releases/latest)
-2. Unpack and run. 
+1. Install the .NET 11 Desktop Runtime for Windows.
+2. Extract the entire release ZIP from this fork and launch `FFTriadBuddy.exe`. Updates are manual.
 
-Program will attempt to auto update on startup from this repository.
+To build from source, use the .NET 11 SDK and run `dotnet build sources/FFTriadBuddy.csproj -c Release` from this directory. The ZIP is written to `releases`.
 
 ## Known issues
 

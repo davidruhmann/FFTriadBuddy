@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Linq;
 using System.Reflection;
-using System.Threading.Tasks;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using MgAl2O4.Utils;
@@ -76,8 +75,6 @@ namespace FFTriadBuddy.UI
 
             LocalizationDB.OnLanguageChanged += RefreshLocalization;
             RefreshLocalization();
-
-            RunUpdateCheck();
         }
 
         public override void RefreshLocalization()
@@ -113,20 +110,5 @@ namespace FFTriadBuddy.UI
             ActivePageIndex = (int)page;
         }
 
-        private void RunUpdateCheck()
-        {
-            Task updateTask = new Task(() =>
-            {
-                bool bFoundUpdate = GithubUpdater.FindAndDownloadUpdates(out string statusMsg);
-
-                App.Current.Dispatcher.Invoke(() =>
-                {
-                    Logger.WriteLine("Version check: " + statusMsg);
-                    IsUpdateNotifyVisible = bFoundUpdate;
-                });
-            });
-
-            updateTask.Start();
-        }
     }
 }

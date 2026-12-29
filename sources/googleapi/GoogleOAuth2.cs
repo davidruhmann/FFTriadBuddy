@@ -28,7 +28,7 @@ namespace MgAl2O4.GoogleAPI
 
             public bool IsValidForAuth()
             {
-                return !string.IsNullOrEmpty(accessToken) && (expirationDate != null) && (DateTime.Now.CompareTo(expirationDate) < 0);
+                return !string.IsNullOrEmpty(accessToken) && DateTime.Now < expirationDate;
             }
 
             public bool IsValidForRefresh()
@@ -118,7 +118,7 @@ namespace MgAl2O4.GoogleAPI
                 "&scope=" + Uri.EscapeDataString(AccessScopeAppSettings) +
                 "&access_type=offline";
 
-            Process.Start(authRequestUri);
+            Process.Start(new ProcessStartInfo(authRequestUri) { UseShellExecute = true });
 
             // wait for reponse
             string authorizationCode = null;

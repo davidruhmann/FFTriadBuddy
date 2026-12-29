@@ -19,21 +19,11 @@ namespace FFTriadBuddy.UI
         {
             Logger.Initialize(e.Args);
 
-            bool canStart = false;
-
-            bool updatePending = GithubUpdater.FindAndApplyUpdates();
-            if (!updatePending)
+            bool canStart = LoadAssets();
+            if (!canStart)
             {
-                bool hasAssets = LoadAssets();
-                if (hasAssets)
-                {
-                    canStart = true;
-                }
-                else
-                {
-                    string appName = Assembly.GetEntryAssembly().GetName().Name;
-                    MessageBox.Show("Failed to initialize resources!", appName, MessageBoxButton.OK, MessageBoxImage.Stop);
-                }
+                string appName = Assembly.GetEntryAssembly().GetName().Name;
+                MessageBox.Show("Failed to initialize resources!", appName, MessageBoxButton.OK, MessageBoxImage.Stop);
             }
 
 #if DEBUG

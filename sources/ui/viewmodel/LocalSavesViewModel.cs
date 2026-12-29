@@ -96,7 +96,7 @@ namespace FFTriadBuddy.UI
 
         private void CommandViewBackupFunc(object dummyParam)
         {
-            Process.Start(defaultPath);
+            Process.Start(new ProcessStartInfo(defaultPath) { UseShellExecute = true });
         }
     }
 }

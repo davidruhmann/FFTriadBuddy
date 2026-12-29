@@ -215,9 +215,8 @@ namespace MgAl2O4.GoogleAPI
                         if (response.ContentLength > 0)
                         {
                             byte[] contentBytes = new byte[response.ContentLength];
-                            Stream contentStream = response.GetResponseStream();
-                            contentStream.Read(contentBytes, 0, contentBytes.Length);
-                            contentStream.Close();
+                            using Stream contentStream = response.GetResponseStream();
+                            contentStream.ReadExactly(contentBytes);
 
                             responseBody = Encoding.UTF8.GetString(contentBytes);
                         }
